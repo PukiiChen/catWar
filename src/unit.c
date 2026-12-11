@@ -38,3 +38,11 @@ void unit_init(Unit *u, UnitType type, int direction, float x, float y)
     unit_set_stats(u, type);
     u->hp = u->maxHp;
 }
+
+// 取得某類型的出擊費用（供 UI 按鈕顯示，不需建立單位）
+int unit_cost(UnitType type)
+{
+    Unit tmp;
+    unit_set_stats(&tmp, type);
+    return tmp.cost;
+}

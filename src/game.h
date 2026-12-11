@@ -14,6 +14,13 @@
 #define BASE_X_PLAYER  100.0f   // 玩家基地 X
 #define BASE_X_ENEMY    1180.0f  // 敵方基地 X
 
+// ===== UI 出擊按鈕（下方選擇角色）=====
+#define NUM_SPAWN_BUTTONS 3
+#define BUTTON_W 170
+#define BUTTON_H 70
+#define BUTTON_GAP 30
+#define BUTTON_Y (SCREEN_HEIGHT - BUTTON_H - 20)
+
 // ===== 枚舉 =====
 typedef enum {
     STATE_TITLE,
@@ -73,6 +80,7 @@ typedef struct {
 // --- 物件設計（unit.c / base.c）---
 void unit_init(Unit *u, UnitType type, int direction, float x, float y);
 void base_init(Base *b, bool isPlayerBase);
+int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯示）
 
 // --- 遊戲邏輯（game.c）---
 void game_init(Game *g);
@@ -81,6 +89,7 @@ void game_spawnUnit(Game *g, UnitType type, int side); // side: 1=玩家, -1=敵
 
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
+int  spawn_button_hit(float mx, float my);  // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
 void audio_init(void);
 void audio_play_hit(void);
 
