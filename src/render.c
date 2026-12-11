@@ -1,6 +1,6 @@
 // render.c - 繪製（美術音效分支）
-// 使用色塊佔位素材繪製：地面、基地、單位、血量條、UI 文字。
-// 後續可替換為真正的圖片/動畫素材。
+// 優先載入 assets/ 的 Y2K 像素貼圖（背景、單位、基地、UI）；
+// 載入失敗時退回色塊佔位繪製，確保程式永遠能跑。
 #include "raylib.h"
 #include "game.h"
 #include <stdio.h>
@@ -84,6 +84,78 @@ static int measure_text(const char *text, int fontSize)
     return MeasureText(text, fontSize);
 }
 
+// ===== 像素貼圖 =====
+// 延遲載入 assets/*.png，使用 POINT 過濾保持像素銳利。
+// tint 為攻擊狀態的紅色調色版（載入時一次性產生）。
+typedef struct {
+    Texture2D tex;
+    Texture2D tint;
+    bool ok;
+} Sprite;
+
+static Sprite sprBg, sprTopbar, sprButton;
+static Sprite sprBase[2];          // 0=玩家基地, 1=敵方基地
+static Sprite sprCat[4];           // 索引 = UnitType
+static bool assetsTried = false;
+
+static bool load_sprite(const char *path, Sprite *out, bool makeTint)
+{
+    if (!FileExists(path)) return false;
+    Image img = LoadImage(path);
+    if (img.data == NULL) { UnloadImage(img); return false; }
+
+    out->tex = LoadTextureFromImage(img);
+    SetTextureFilter(out->tex, TEXTURE_FILTER_POINT);
+
+    if (makeTint)
+    {
+        unsigned char *px = (unsigned char *)img.data;
+        for (int i = 0; i < img.width * img.height * 4; i += 4)
+        {
+            px[i]     = (unsigned char)(px[i]     * 0.55f + 255 * 0.45f);
+            px[i + 1] = (unsigned char)(px[i + 1] * 0.40f + 70 * 0.45f);
+            px[i + 2] = (unsigned char)(px[i + 2] * 0.40f + 70 * 0.45f);
+        }
+        out->tint = LoadTextureFromImage(img);
+        SetTextureFilter(out->tint, TEXTURE_FILTER_POINT);
+    }
+    UnloadImage(img);
+    out->ok = true;
+    return true;
+}
+
+static void init_assets(void)
+{
+    if (assetsTried) return;
+    assetsTried = true;
+    load_sprite("assets/bg.png",          &sprBg,      false);
+    load_sprite("assets/ui_topbar.png",   &sprTopbar,  false);
+    load_sprite("assets/ui_button.png",   &sprButton,  false);
+    load_sprite("assets/base_player.png", &sprBase[0], false);
+    load_sprite("assets/base_enemy.png",  &sprBase[1], false);
+    load_sprite("assets/cat_basic.png",   &sprCat[UNIT_CAT_BASIC],  true);
+    load_sprite("assets/cat_tank.png",    &sprCat[UNIT_CAT_TANK],   true);
+    load_sprite("assets/cat_ranged.png",  &sprCat[UNIT_CAT_RANGED], true);
+    load_sprite("assets/cat_enemy.png",   &sprCat[UNIT_ENEMY],      true);
+}
+
+// 繪製單張貼圖：錨點為底部中心 (cx, bottomY)，dir=-1 水平翻轉。
+// frameW/frameH 為單格尺寸（單位為 32x32 兩幀表，基地為整張圖）。
+static void draw_sprite(const Sprite *s, int frameW, int frameH, int frame,
+                        float cx, float bottomY, float scale, int dir, bool useTint)
+{
+    if (!s->ok) return;
+    float w = frameW * scale, h = frameH * scale;
+    Rectangle src = { (float)(frame * frameW), 0, (float)frameW, (float)frameH };
+    Texture2D t = (useTint && s->tint.id != 0) ? s->tint : s->tex;
+    if (dir < 0)
+        DrawTexturePro(t, src, (Rectangle){ cx + w / 2, bottomY - h, -w, h },
+                       (Vector2){ 0, 0 }, 0.0f, WHITE);
+    else
+        DrawTexturePro(t, src, (Rectangle){ cx - w / 2, bottomY - h, w, h },
+                       (Vector2){ 0, 0 }, 0.0f, WHITE);
+}
+
 // 依單位類型取得代表色
 static Color unit_color(UnitType type)
 {
@@ -97,46 +169,64 @@ static Color unit_color(UnitType type)
     return GRAY;
 }
 
-// 繪製單一單位（色塊 + 血量條）
+// 繪製單一單位（貼圖 + 血量條；無貼圖時退回色塊）
 static void draw_unit(const Unit *u)
 {
     if (!u->alive) return;
 
-    int w = 30, h = 30;
-    Rectangle body = { u->x - w/2, u->y - h, w, h };
-    Color c = unit_color(u->type);
-    DrawRectangleRec(body, c);
-    DrawRectangleLines((int)body.x, (int)body.y, w, h, DARKGRAY);
+    const float scale = 2.0f;              // 32x32 -> 64x64
+    float w = 32 * scale, h = 32 * scale;
 
-    // 攻擊狀態提示（紅色邊框）
-    if (u->isAttacking)
-        DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
+    if (sprCat[u->type].ok)
+    {
+        // 行走動畫：兩幀循環；攻擊時定格並套紅色調
+        int frame = u->isAttacking ? 0
+                  : (int)(GetTime() * 4.0f + u->x * 0.1f) % 2;
+        draw_sprite(&sprCat[u->type], 32, 32, frame,
+                    u->x, u->y, scale, u->direction, u->isAttacking);
+    }
+    else
+    {
+        Rectangle body = { u->x - w/2, u->y - h, w, h };
+        DrawRectangleRec(body, unit_color(u->type));
+        DrawRectangleLines((int)body.x, (int)body.y, (int)w, (int)h, DARKGRAY);
+        if (u->isAttacking)
+            DrawRectangleLines((int)body.x - 2, (int)body.y - 2,
+                               (int)w + 4, (int)h + 4, RED);
+    }
 
     // 血量條
     float ratio = (float)u->hp / u->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
-    int barW = w;
+    int barW = (int)w;
     int barH = 4;
-    int bx = (int)body.x;
-    int by = (int)body.y - 8;
+    int bx = (int)(u->x - w/2);
+    int by = (int)(u->y - h) - 8;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, GREEN);
 }
 
-// 繪製基地（色塊 + 血量條）
+// 繪製基地（貼圖 + 血量條；無貼圖時退回色塊）
 static void draw_base(const Base *b)
 {
-    int w = 80, h = 120;
-    Rectangle body = { b->x - w/2, b->y - h, w, h };
-    Color c = b->isPlayerBase ? BLUE : MAROON;
-    DrawRectangleRec(body, c);
-    DrawRectangleLines((int)body.x, (int)body.y, w, h, BLACK);
+    const Sprite *s = &sprBase[b->isPlayerBase ? 0 : 1];
+    const float scale = 2.0f;              // 96x144 -> 192x288
+    float w = 96 * scale, h = 144 * scale;
+
+    if (s->ok)
+        draw_sprite(s, 96, 144, 0, b->x, b->y, scale, 1, false);
+    else
+    {
+        Rectangle body = { b->x - w/2, b->y - h, w, h };
+        DrawRectangleRec(body, b->isPlayerBase ? BLUE : MAROON);
+        DrawRectangleLines((int)body.x, (int)body.y, (int)w, (int)h, BLACK);
+    }
 
     // 血量條
     float ratio = (float)b->hp / b->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
-    int barW = w, barH = 8;
-    int bx = (int)body.x, by = (int)body.y - 14;
+    int barW = (int)w, barH = 8;
+    int bx = (int)(b->x - w/2), by = (int)(b->y - h) - 14;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, b->isPlayerBase ? SKYBLUE : RED);
 }
@@ -193,23 +283,44 @@ static void draw_spawn_buttons(const Game *g)
         bool hover = playing && CheckCollisionPointRec(mouse, r);
         bool enabled = playing && affordable;
 
-        // 背景（懸停時提亮）
-        Color bg = (Color){ 40, 40, 60, 220 };
-        if (hover && enabled) bg = (Color){ 75, 75, 105, 235 };
-        DrawRectangleRec(r, bg);
+        // 按鈕底圖（無貼圖時退回色塊 + 邊框）
+        if (sprButton.ok)
+            DrawTexturePro(sprButton.tex, (Rectangle){ 0, 0, 170, 70 },
+                           (Rectangle){ r.x, r.y, r.width, r.height },
+                           (Vector2){ 0, 0 }, 0.0f, WHITE);
+        else
+        {
+            Color bg = (Color){ 40, 40, 60, 220 };
+            if (hover && enabled) bg = (Color){ 75, 75, 105, 235 };
+            DrawRectangleRec(r, bg);
+            Color border = affordable ? unit_color(type) : GRAY;
+            if (hover && enabled) border = WHITE;
+            DrawRectangleLinesEx(r, 3, border);
+        }
 
-        // 邊框：買得起用貓咪代表色，買不起灰色，懸停白色
-        Color border = affordable ? unit_color(type) : GRAY;
-        if (hover && enabled) border = WHITE;
-        DrawRectangleLinesEx(r, 3, border);
+        // 狀態疊加：買不起壓暗、懸停提亮
+        if (!affordable)
+            DrawRectangleRec(r, (Color){ 0, 0, 0, 110 });
+        else if (hover)
+            DrawRectangleRec(r, (Color){ 255, 255, 255, 45 });
 
-        // 貓咪圖示（色塊）
-        int iconSize = 42;
-        Rectangle icon = { r.x + 12, r.y + (BUTTON_H - iconSize) / 2.0f,
-                           (float)iconSize, (float)iconSize };
-        Color iconColor = affordable ? unit_color(type) : (Color){ 90, 90, 90, 255 };
-        DrawRectangleRec(icon, iconColor);
-        DrawRectangleLinesEx(icon, 2, DARKGRAY);
+        // 貓咪圖示（貼圖第一幀；無貼圖時退回色塊）
+        int iconSize = 48;
+        if (sprCat[type].ok)
+        {
+            draw_sprite(&sprCat[type], 32, 32, 0,
+                        r.x + 12 + iconSize / 2.0f,
+                        r.y + (BUTTON_H - iconSize) / 2.0f + iconSize,
+                        1.5f, 1, false);
+        }
+        else
+        {
+            Rectangle icon = { r.x + 12, r.y + (BUTTON_H - iconSize) / 2.0f,
+                               (float)iconSize, (float)iconSize };
+            Color iconColor = affordable ? unit_color(type) : (Color){ 90, 90, 90, 255 };
+            DrawRectangleRec(icon, iconColor);
+            DrawRectangleLinesEx(icon, 2, DARKGRAY);
+        }
 
         // 名稱
         draw_text(unit_name(type), (int)(r.x + 64), (int)(r.y + 12), 20,
@@ -239,12 +350,20 @@ int spawn_button_hit(float mx, float my)
 void game_render(const Game *g)
 {
     init_font();
+    init_assets();
 
-    // 背景與地面
-    ClearBackground((Color){ 200, 230, 255, 255 }); // 天空
-    DrawRectangle(0, (int)GROUND_Y, SCREEN_WIDTH, SCREEN_HEIGHT - (int)GROUND_Y,
-                  (Color){ 120, 200, 120, 255 }); // 草地
-    DrawLine(0, (int)GROUND_Y, SCREEN_WIDTH, (int)GROUND_Y, DARKGREEN);
+    // 背景（無貼圖時退回天空 + 草地色塊）
+    if (sprBg.ok)
+        DrawTexturePro(sprBg.tex, (Rectangle){ 0, 0, (float)SCREEN_WIDTH, (float)SCREEN_HEIGHT },
+                       (Rectangle){ 0, 0, (float)SCREEN_WIDTH, (float)SCREEN_HEIGHT },
+                       (Vector2){ 0, 0 }, 0.0f, WHITE);
+    else
+    {
+        ClearBackground((Color){ 200, 230, 255, 255 }); // 天空
+        DrawRectangle(0, (int)GROUND_Y, SCREEN_WIDTH, SCREEN_HEIGHT - (int)GROUND_Y,
+                      (Color){ 120, 200, 120, 255 }); // 草地
+        DrawLine(0, (int)GROUND_Y, SCREEN_WIDTH, (int)GROUND_Y, DARKGREEN);
+    }
 
     // 基地
     draw_base(&g->playerBase);
@@ -256,7 +375,12 @@ void game_render(const Game *g)
             draw_unit(&g->units[i]);
 
     // UI 頂部列
-    DrawRectangle(0, 0, SCREEN_WIDTH, 44, (Color){ 40, 40, 60, 200 });
+    if (sprTopbar.ok)
+        DrawTexturePro(sprTopbar.tex, (Rectangle){ 0, 0, (float)SCREEN_WIDTH, 44 },
+                       (Rectangle){ 0, 0, (float)SCREEN_WIDTH, 44 },
+                       (Vector2){ 0, 0 }, 0.0f, WHITE);
+    else
+        DrawRectangle(0, 0, SCREEN_WIDTH, 44, (Color){ 40, 40, 60, 200 });
     char buf[64];
     snprintf(buf, sizeof(buf), "存活單位: %d", g->unitCount);
     draw_text(buf, 20, 12, 20, LIGHTGRAY);
