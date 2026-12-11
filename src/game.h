@@ -11,8 +11,8 @@
 #define SCREEN_HEIGHT  720
 #define MAX_UNITS      64
 #define GROUND_Y       560.0f   // 單位行走的地面 Y 座標
-#define BASE_X_PLAYER  100.0f   // 玩家基地 X
-#define BASE_X_ENEMY    1180.0f  // 敵方基地 X
+#define BASE_X_PLAYER  1180.0f  // 玩家基地 X（右側）
+#define BASE_X_ENEMY    100.0f  // 敵方基地 X（左側）
 
 // ===== UI 出擊按鈕（下方選擇角色）=====
 #define NUM_SPAWN_BUTTONS 3
@@ -71,7 +71,7 @@ typedef struct {
     float range;           // 攻擊距離
     float cooldown;        // 攻擊間隔（秒）
     float cooldownTimer;   // 攻擊冷卻計時器
-    int direction;         // 1=向右(玩家方), -1=向左(敵方)
+    int direction;         // 移動方向：1=向右, -1=向左（我方往左、敵方往右）
     int cost;              // 出擊費用（工人貓）
     int tier;              // 敵人強度分級（僅敵方使用；貓咪為 0）
     bool isAttacking;      // 目前是否處於攻擊狀態

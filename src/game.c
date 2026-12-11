@@ -45,8 +45,8 @@ void game_spawnEnemy(Game *g, EnemyTier tier)
     if (slot < 0) return; // 已達單位上限
 
     Unit *u = &g->units[slot];
-    float x = g->enemyBase.x - 60.0f;
-    unit_init(u, UNIT_ENEMY, -1, x, GROUND_Y);
+    float x = g->enemyBase.x + 60.0f;  // 敵方基地在左側，往前(右)生成
+    unit_init(u, UNIT_ENEMY, 1, x, GROUND_Y);  // 往右移動
 
     // 套用強度分級基礎屬性（character 分支可細化）
     unit_apply_enemy_tier(u, tier);
@@ -73,9 +73,11 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     if (slot < 0) return; // 已達單位上限
 
     Unit *u = &g->units[slot];
-    float x = (side == 1) ? g->playerBase.x + 60.0f
-                          : g->enemyBase.x - 60.0f;
-    unit_init(u, type, side, x, GROUND_Y);
+    // 我方基地在右側→往前(左)生成、往左走；敵方基地在左側→往前(右)生成、往右走
+    float x, dir;
+    if (side == 1) { x = g->playerBase.x - 60.0f; dir = -1; }
+    else           { x = g->enemyBase.x + 60.0f;  dir = 1; }
+    unit_init(u, type, dir, x, GROUND_Y);
 
     // 玩家方需檢查並扣除金錢
     if (side == 1)
@@ -88,19 +90,23 @@ void game_spawnUnit(Game *g, UnitType type, int side)
 // 更新單一單位：尋找目標、攻擊或移動
 static void update_unit(Game *g, Unit *u, float dt)
 {
-    // 寻找最近的敵方單位（相反 direction）
+    // 以「單位類型」判斷陣營（不依賴 direction 正負，對調後仍正確）
+    bool isPlayer = (u->type != UNIT_ENEMY);
+
+    // 寻找最近的敵方單位（不同陣營）
     Unit *target = NULL;
     float bestDist = 1e9f;
     for (int i = 0; i < MAX_UNITS; i++)
     {
         Unit *e = &g->units[i];
-        if (!e->alive || e->direction == u->direction) continue;
+        if (!e->alive) continue;
+        if ((e->type != UNIT_ENEMY) == isPlayer) continue; // 同陣營跳過
         float dist = fabsf(e->x - u->x);
         if (dist < bestDist) { bestDist = dist; target = e; }
     }
 
-    // 敵方基地
-    Base *enemyBase = (u->direction == 1) ? &g->enemyBase : &g->playerBase;
+    // 對方基地（我方打敵方基地，敵方打我方基地）
+    Base *enemyBase = isPlayer ? &g->enemyBase : &g->playerBase;
     float baseDist = fabsf(enemyBase->x - u->x);
 
     bool engaged = false; // 是否交战中（在攻击范围内）
@@ -126,8 +132,8 @@ static void update_unit(Game *g, Unit *u, float dt)
             enemyBase->hp -= u->attack;
             u->cooldownTimer = u->cooldown;
             audio_play_hit();
-            // 玩家損傷敵方基地可獲得金錢
-            if (u->direction == 1)
+            // 我方損傷敵方基地可獲得金錢
+            if (isPlayer)
             {
                 g->money += (int)(u->attack * BASE_DAMAGE_MONEY);
                 if (g->money > g->maxMoney) g->money = g->maxMoney;
