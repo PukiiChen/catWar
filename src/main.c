@@ -1,22 +1,42 @@
-// main.c - Cat War 進入點與主迴圈（骨架）
-// 這是最小可運行版本：開啟視窗並渲染背景。
-// 遊戲邏輯、物件、美術音效將分別在 feature 分支實作後合併。
+// main.c - Cat War 進入點與主迴圈
+// 整合：初始化 → 主迴圈（更新邏輯、繪製）→ 關閉。
 #include "raylib.h"
+#include "game.h"
 
 int main(void)
 {
-    InitWindow(1280, 720, "Cat War - 貓咪大戰爭");
+    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Cat War - 貓咪大戰爭");
     SetTargetFPS(60);
+
+    Game game;
+    game_init(&game);
+    audio_init();
 
     while (!WindowShouldClose())
     {
-        // 更新（logic 分支實作）
+        float dt = GetFrameTime();
 
-        // 繪製（art-audio 分支實作）
+        // --- 玩家輸入：出擊 ---
+        if (game.state == STATE_PLAYING)
+        {
+            if (IsKeyPressed(KEY_ONE)) game_spawnUnit(&game, UNIT_CAT_BASIC, 1);
+            if (IsKeyPressed(KEY_TWO)) game_spawnUnit(&game, UNIT_CAT_TANK, 1);
+            if (IsKeyPressed(KEY_THREE)) game_spawnUnit(&game, UNIT_CAT_RANGED, 1);
+        }
+
+        // 重新開始
+        if ((game.state == STATE_WIN || game.state == STATE_LOSE)
+            && IsKeyPressed(KEY_R))
+        {
+            game_init(&game);
+        }
+
+        // --- 更新 ---
+        game_update(&game, dt);
+
+        // --- 繪製 ---
         BeginDrawing();
-            ClearBackground(RAYWHITE);
-            DrawText("Cat War", 560, 340, 40, LIGHTGRAY);
-            DrawText("skeleton", 580, 400, 20, GRAY);
+            game_render(&game);
         EndDrawing();
     }
 

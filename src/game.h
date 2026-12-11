@@ -65,6 +65,7 @@ typedef struct {
     Base  enemyBase;
     float enemySpawnTimer;     // 敵方出怪計時器
     float enemySpawnInterval;  // 敵方出怪間隔（秒）
+    float incomeAccrue;        // 金錢累積器（被動收入用）
 } Game;
 
 // ===== 函式原型 =====
