@@ -3,6 +3,7 @@
 // 後續可替換為真正的圖片/動畫素材。
 #include "raylib.h"
 #include "game.h"
+#include "difficulty.h"
 #include <stdio.h>
 
 // ===== 中文字型 =====
@@ -16,6 +17,15 @@ static bool fontLoaded = false;
 static const char *const ui_texts[] = {
     "存活單位", "工人貓", "基本貓", "坦克貓", "遠程貓",
     "勝利！按 R 重新開始", "失敗... 按 R 重新開始",
+    // 難度選單
+    "貓咪大戰爭", "選擇難度", "點擊難度開始遊戲",
+    "簡單", "普通", "困難", "極限", "噩夢",
+    "敵人較弱、出怪較慢、收入較高",
+    "基準體驗",
+    "敵人更強、出怪更快",
+    "敵人很強、節奏緊湊",
+    "敵人極強、壓力極大",
+    "難度", "Esc 回選單", "R 同難度重來",
 };
 
 // 解碼一個 UTF-8 字元，回傳 codepoint 並前進索引。
@@ -236,9 +246,118 @@ int spawn_button_hit(float mx, float my)
     return -1;
 }
 
+// ===== 難度選單 =====
+
+// 選單難度按鈕的矩形（垂直置中排列）
+#define MENU_BTN_W 420
+#define MENU_BTN_H 64
+#define MENU_BTN_GAP 14
+static Rectangle menu_button_rect(int i)
+{
+    float totalH = NUM_DIFFICULTIES * MENU_BTN_H + (NUM_DIFFICULTIES - 1) * MENU_BTN_GAP;
+    float startY = (SCREEN_HEIGHT - totalH) / 2.0f + 40.0f; // 預留標題空間
+    float y = startY + i * (MENU_BTN_H + MENU_BTN_GAP);
+    float x = (SCREEN_WIDTH - MENU_BTN_W) / 2.0f;
+    Rectangle r = { x, y, (float)MENU_BTN_W, (float)MENU_BTN_H };
+    return r;
+}
+
+// 各難度的簡短描述（供選單顯示）
+static const char* difficulty_desc(Difficulty d)
+{
+    switch (d)
+    {
+        case DIFF_EASY:      return "敵人較弱、出怪較慢、收入較高";
+        case DIFF_NORMAL:    return "基準體驗";
+        case DIFF_HARD:      return "敵人更強、出怪更快";
+        case DIFF_EXTREME:   return "敵人很強、節奏緊湊";
+        case DIFF_NIGHTMARE: return "敵人極強、壓力極大";
+    }
+    return "";
+}
+
+// 難度代表色（由綠到紅，強度遞增）
+static Color difficulty_color(Difficulty d)
+{
+    switch (d)
+    {
+        case DIFF_EASY:      return (Color){ 90, 200, 110, 255 };  // 綠
+        case DIFF_NORMAL:    return (Color){ 90, 160, 230, 255 };  // 藍
+        case DIFF_HARD:      return (Color){ 230, 180, 70, 255 };  // 黃
+        case DIFF_EXTREME:   return (Color){ 235, 130, 60, 255 };  // 橘
+        case DIFF_NIGHTMARE: return (Color){ 210, 70, 70, 255 };   // 紅
+    }
+    return GRAY;
+}
+
+// 繪製難度選單畫面
+static void draw_menu(void)
+{
+    Vector2 mouse = GetMousePosition();
+
+    // 標題
+    const char *title = "貓咪大戰爭";
+    int tw = measure_text(title, 56);
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 90, 56, (Color){ 60, 60, 90, 255 });
+
+    const char *sub = "選擇難度";
+    int sw = measure_text(sub, 30);
+    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 170, 30, (Color){ 90, 90, 120, 255 });
+
+    // 難度按鈕
+    for (int i = 0; i < NUM_DIFFICULTIES; i++)
+    {
+        Difficulty d = (Difficulty)i;
+        Rectangle r = menu_button_rect(i);
+        bool hover = CheckCollisionPointRec(mouse, r);
+        Color accent = difficulty_color(d);
+
+        // 背景（懸停提亮）
+        Color bg = (Color){ 45, 45, 65, 235 };
+        if (hover) bg = (Color){ 70, 70, 100, 245 };
+        DrawRectangleRec(r, bg);
+        DrawRectangleLinesEx(r, 3, hover ? WHITE : accent);
+
+        // 左側色條（難度代表色）
+        DrawRectangle((int)r.x, (int)r.y, 8, (int)r.height, accent);
+
+        // 難度名稱
+        draw_text(difficulty_name(d), (int)(r.x + 24), (int)(r.y + 8), 26,
+                  hover ? WHITE : RAYWHITE);
+
+        // 描述（右側較小字）
+        draw_text(difficulty_desc(d), (int)(r.x + 24), (int)(r.y + 38), 15, GRAY);
+    }
+
+    // 底部提示
+    const char *hint = "點擊難度開始遊戲";
+    int hw = measure_text(hint, 18);
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, SCREEN_HEIGHT - 40, 18, (Color){ 120, 120, 150, 255 });
+}
+
+// 公開給 main.c：判斷滑鼠點到哪個難度按鈕，回傳 Difficulty，無則 -1
+int menu_difficulty_hit(float mx, float my)
+{
+    Vector2 p = { mx, my };
+    for (int i = 0; i < NUM_DIFFICULTIES; i++)
+    {
+        if (CheckCollisionPointRec(p, menu_button_rect(i)))
+            return i;
+    }
+    return -1;
+}
+
 void game_render(const Game *g)
 {
     init_font();
+
+    // 選單畫面：只畫選單，不畫戰場
+    if (g->state == STATE_MENU)
+    {
+        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_menu();
+        return;
+    }
 
     // 背景與地面
     ClearBackground((Color){ 200, 230, 255, 255 }); // 天空
@@ -261,6 +380,11 @@ void game_render(const Game *g)
     snprintf(buf, sizeof(buf), "存活單位: %d", g->unitCount);
     draw_text(buf, 20, 12, 20, LIGHTGRAY);
 
+    // 難度顯示（頂部中央）
+    snprintf(buf, sizeof(buf), "難度：%s", difficulty_name(g->difficulty));
+    int dw = measure_text(buf, 20);
+    draw_text(buf, (SCREEN_WIDTH - dw) / 2, 12, 20, difficulty_color(g->difficulty));
+
     // 金錢：右上角
     snprintf(buf, sizeof(buf), "工人貓: %d", g->money);
     int mw = measure_text(buf, 24);
@@ -275,13 +399,19 @@ void game_render(const Game *g)
         DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 0, 0, 0, 120 });
         const char *msg = "勝利！按 R 重新開始";
         int tw = measure_text(msg, 40);
-        draw_text(msg, (SCREEN_WIDTH - tw) / 2, 320, 40, GOLD);
+        draw_text(msg, (SCREEN_WIDTH - tw) / 2, 300, 40, GOLD);
+        const char *hint = "Esc 回選單";
+        int hw = measure_text(hint, 22);
+        draw_text(hint, (SCREEN_WIDTH - hw) / 2, 370, 22, LIGHTGRAY);
     }
     else if (g->state == STATE_LOSE)
     {
         DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 0, 0, 0, 120 });
         const char *msg = "失敗... 按 R 重新開始";
         int tw = measure_text(msg, 40);
-        draw_text(msg, (SCREEN_WIDTH - tw) / 2, 320, 40, RED);
+        draw_text(msg, (SCREEN_WIDTH - tw) / 2, 300, 40, RED);
+        const char *hint = "Esc 回選單";
+        int hw = measure_text(hint, 22);
+        draw_text(hint, (SCREEN_WIDTH - hw) / 2, 370, 22, LIGHTGRAY);
     }
 }

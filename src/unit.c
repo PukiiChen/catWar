@@ -19,11 +19,43 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->maxHp = 80;   u->attack = 8;  u->speed = 50.0f;
             u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75;
             break;
-        case UNIT_ENEMY:       // 敵方單位
+        case UNIT_ENEMY:       // 敵方單位（基礎值，實際由 tier 覆蓋）
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0;
             break;
     }
+}
+
+// 依強度分級設定敵方屬性（placeholder）。
+// ★ character 分支請在此細化各級敵人的實際設計（可改成不同兵種/技能）。
+// 以基礎敵人（HP120 / ATK12 / SPD55）為基準，依 tier 縮放。
+void unit_apply_enemy_tier(Unit *u, EnemyTier tier)
+{
+    u->tier = (int)tier;
+    switch (tier)
+    {
+        case ENEMY_TIER_1:  // 嘍嘍：血少、速度快
+            u->maxHp = 70;   u->attack = 7;  u->speed = 65.0f;
+            u->range = 45.0f; u->cooldown = 0.9f;
+            break;
+        case ENEMY_TIER_2:  // 普通：基準
+            u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
+            u->range = 50.0f; u->cooldown = 1.0f;
+            break;
+        case ENEMY_TIER_3:  // 強：血厚
+            u->maxHp = 200;  u->attack = 16; u->speed = 50.0f;
+            u->range = 50.0f; u->cooldown = 1.1f;
+            break;
+        case ENEMY_TIER_4:  // 精英：高攻高血
+            u->maxHp = 320;  u->attack = 24; u->speed = 45.0f;
+            u->range = 55.0f; u->cooldown = 1.2f;
+            break;
+        case ENEMY_TIER_5:  // 王(BOSS)：極厚血、慢
+            u->maxHp = 560;  u->attack = 36; u->speed = 35.0f;
+            u->range = 60.0f; u->cooldown = 1.4f;
+            break;
+    }
+    u->hp = u->maxHp;
 }
 
 void unit_init(Unit *u, UnitType type, int direction, float x, float y)
@@ -35,6 +67,7 @@ void unit_init(Unit *u, UnitType type, int direction, float x, float y)
     u->cooldownTimer = 0.0f;
     u->isAttacking = false;
     u->alive = true;
+    u->tier = 0;  // 預設無分級（敵方由 unit_apply_enemy_tier 覆蓋）
     unit_set_stats(u, type);
     u->hp = u->maxHp;
 }

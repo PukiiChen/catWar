@@ -23,6 +23,7 @@
 
 // ===== 枚舉 =====
 typedef enum {
+    STATE_MENU,      // 難度選單（遊戲開始畫面）
     STATE_TITLE,
     STATE_PLAYING,
     STATE_WIN,
@@ -35,6 +36,28 @@ typedef enum {
     UNIT_CAT_RANGED,  // 遠程貓：遠距離攻擊
     UNIT_ENEMY        // 敵方單位
 } UnitType;
+
+// ===== 難度（五關，選單可選）=====
+// 每個難度使用不同的敵人組合與出怪節奏（見 difficulty.c）。
+#define NUM_DIFFICULTIES 5
+typedef enum {
+    DIFF_EASY,       // 簡單
+    DIFF_NORMAL,     // 普通
+    DIFF_HARD,       // 困難
+    DIFF_EXTREME,    // 極限
+    DIFF_NIGHTMARE,  // 噩夢
+} Difficulty;
+
+// ===== 敵人強度分級（五級）=====
+// 由 character 分支設計各級實際數值；difficulties 分支負責分類與出怪排程。
+#define NUM_ENEMY_TIERS 5
+typedef enum {
+    ENEMY_TIER_1,   // 嘍嘍：血少、速度快
+    ENEMY_TIER_2,   // 普通：基準強度
+    ENEMY_TIER_3,   // 強：血厚
+    ENEMY_TIER_4,   // 精英：高攻高血
+    ENEMY_TIER_5,   // 王(BOSS)：極厚血、慢、體型大
+} EnemyTier;
 
 // ===== 結構 =====
 
@@ -50,6 +73,7 @@ typedef struct {
     float cooldownTimer;   // 攻擊冷卻計時器
     int direction;         // 1=向右(玩家方), -1=向左(敵方)
     int cost;              // 出擊費用（工人貓）
+    int tier;              // 敵人強度分級（僅敵方使用；貓咪為 0）
     bool isAttacking;      // 目前是否處於攻擊狀態
     bool alive;            // 是否存活
 } Unit;
@@ -73,6 +97,8 @@ typedef struct {
     float enemySpawnTimer;     // 敵方出怪計時器
     float enemySpawnInterval;  // 敵方出怪間隔（秒）
     float incomeAccrue;        // 金錢累積器（被動收入用）
+    Difficulty difficulty;     // 目前難度
+    float elapsedTime;         // 遊戲已進行時間（秒），供出怪時間軸使用
 } Game;
 
 // ===== 函式原型 =====
@@ -81,11 +107,13 @@ typedef struct {
 void unit_init(Unit *u, UnitType type, int direction, float x, float y);
 void base_init(Base *b, bool isPlayerBase);
 int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯示）
+void unit_apply_enemy_tier(Unit *u, EnemyTier tier); // 依強度分級設定敵方屬性（character 分支可細化）
 
 // --- 遊戲邏輯（game.c）---
-void game_init(Game *g);
+void game_init(Game *g, Difficulty diff);
 void game_update(Game *g, float dt);
 void game_spawnUnit(Game *g, UnitType type, int side); // side: 1=玩家, -1=敵方
+void game_spawnEnemy(Game *g, EnemyTier tier);         // 依強度分級生成敵方單位
 
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);

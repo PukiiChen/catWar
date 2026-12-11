@@ -1,29 +1,62 @@
 // game.c - 遊戲邏輯實作
 // 負責：初始化、主更新迴圈（被動收入、敵方出怪、單位移動與戰鬥、勝負判定）、出擊單位。
 #include "game.h"
+#include "difficulty.h"
 #include <math.h>
 #include <stddef.h>
 
-#define INCOME_RATE        10.0f  // 被動收入（工人貓/秒）
+#define INCOME_RATE        10.0f  // 被動收入基準（工人貓/秒），實際依難度倍率縮放
 #define BASE_DAMAGE_MONEY  0.5f   // 對敵方基地每點傷害獲得的金錢
-#define ENEMY_SPAWN_INTERVAL 3.0f // 敵方出怪間隔（秒）
+#define GRACE_TIME         2.0f   // 開場緩衝：前 2 秒不出怪，讓玩家準備
 
-// 初始化遊戲狀態
-void game_init(Game *g)
+// 初始化遊戲狀態（依指定難度）
+void game_init(Game *g, Difficulty diff)
 {
+    const DifficultyConfig *cfg = difficulty_config(diff);
+
     g->state = STATE_PLAYING;
-    g->money = 200;
+    g->difficulty = diff;
+    g->elapsedTime = 0.0f;
+    g->money = cfg->startMoney;
     g->maxMoney = 9999;
     g->unitCount = 0;
     g->incomeAccrue = 0.0f;
-    g->enemySpawnTimer = 0.0f;
-    g->enemySpawnInterval = ENEMY_SPAWN_INTERVAL;
+    g->enemySpawnTimer = -GRACE_TIME;  // 開場緩衝
+    g->enemySpawnInterval = difficulty_next_interval(diff, 0.0f);
 
     base_init(&g->playerBase, true);
     base_init(&g->enemyBase, false);
 
     for (int i = 0; i < MAX_UNITS; i++)
         g->units[i].alive = false;
+}
+
+// 依強度分級生成敵方單位（套用難度倍率）
+void game_spawnEnemy(Game *g, EnemyTier tier)
+{
+    if (g->state != STATE_PLAYING) return;
+
+    // 找一個空槽位
+    int slot = -1;
+    for (int i = 0; i < MAX_UNITS; i++)
+    {
+        if (!g->units[i].alive) { slot = i; break; }
+    }
+    if (slot < 0) return; // 已達單位上限
+
+    Unit *u = &g->units[slot];
+    float x = g->enemyBase.x - 60.0f;
+    unit_init(u, UNIT_ENEMY, -1, x, GROUND_Y);
+
+    // 套用強度分級基礎屬性（character 分支可細化）
+    unit_apply_enemy_tier(u, tier);
+
+    // 套用難度倍率
+    const DifficultyConfig *cfg = difficulty_config(g->difficulty);
+    u->maxHp  = (int)(u->maxHp * cfg->enemyHpMul);
+    u->attack = (int)(u->attack * cfg->enemyAtkMul);
+    u->speed *= cfg->enemySpeedMul;
+    u->hp = u->maxHp;
 }
 
 // 出擊一個單位。side: 1=玩家方, -1=敵方
@@ -118,8 +151,11 @@ void game_update(Game *g, float dt)
 {
     if (g->state != STATE_PLAYING) return;
 
-    // 被動收入
-    g->incomeAccrue += INCOME_RATE * dt;
+    g->elapsedTime += dt;
+    const DifficultyConfig *cfg = difficulty_config(g->difficulty);
+
+    // 被動收入（依難度倍率縮放）
+    g->incomeAccrue += INCOME_RATE * cfg->incomeMul * dt;
     if (g->incomeAccrue >= 1.0f)
     {
         int add = (int)g->incomeAccrue;
@@ -128,12 +164,15 @@ void game_update(Game *g, float dt)
         if (g->money > g->maxMoney) g->money = g->maxMoney;
     }
 
-    // 敵方自動出怪
+    // 敵方自動出怪（依難度排程：強度與間隔隨時間變化，不固定）
     g->enemySpawnTimer += dt;
     if (g->enemySpawnTimer >= g->enemySpawnInterval)
     {
         g->enemySpawnTimer = 0.0f;
-        game_spawnUnit(g, UNIT_ENEMY, -1);
+        EnemyTier tier = difficulty_pick_tier(g->difficulty, g->elapsedTime);
+        game_spawnEnemy(g, tier);
+        // 計算下一次出怪間隔（含隨機擾動）
+        g->enemySpawnInterval = difficulty_next_interval(g->difficulty, g->elapsedTime);
     }
 
     // 更新所有存活單位
