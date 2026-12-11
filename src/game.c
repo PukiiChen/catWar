@@ -80,6 +80,7 @@ static void update_unit(Game *g, Unit *u, float dt)
         {
             target->hp -= u->attack;
             u->cooldownTimer = u->cooldown;
+            audio_play_hit();
             if (target->hp <= 0) target->alive = false;
         }
     }
@@ -91,6 +92,7 @@ static void update_unit(Game *g, Unit *u, float dt)
         {
             enemyBase->hp -= u->attack;
             u->cooldownTimer = u->cooldown;
+            audio_play_hit();
             // 玩家損傷敵方基地可獲得金錢
             if (u->direction == 1)
             {
