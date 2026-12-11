@@ -1,0 +1,16 @@
+# 編譯產物
+*.o
+*.obj
+*.exe
+build/
+bin/
+
+# 外部相依（raylib 下載至 lib/，不進版控）
+lib/raylib/
+
+# 編輯器 / 系統
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
