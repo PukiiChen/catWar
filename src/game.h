@@ -91,6 +91,11 @@ void game_spawnUnit(Game *g, UnitType type, int side); // side: 1=玩家, -1=敵
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my);  // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
 void audio_init(void);
-void audio_play_hit(void);
+void audio_play_hit(void);    // 攻擊命中
+void audio_play_spawn(void);  // 玩家出擊
+void audio_play_death(void);  // 單位死亡
+void audio_play_denied(void); // 錢不夠
+void audio_play_win(void);    // 勝利
+void audio_play_lose(void);   // 失敗
 
 #endif // GAME_H

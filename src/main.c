@@ -7,6 +7,7 @@ int main(void)
 {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Cat War - 貓咪大戰爭");
     SetTargetFPS(60);
+    InitAudioDevice();   // 載入/播放音效前必須先初始化音訊裝置
 
     Game game;
     game_init(&game);
@@ -49,5 +50,6 @@ int main(void)
     }
 
     CloseWindow();
+    CloseAudioDevice();
     return 0;
 }

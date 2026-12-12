@@ -47,8 +47,9 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     // 玩家方需檢查並扣除金錢
     if (side == 1)
     {
-        if (g->money < u->cost) { u->alive = false; return; } // 錢不夠
+        if (g->money < u->cost) { u->alive = false; audio_play_denied(); return; } // 錢不夠
         g->money -= u->cost;
+        audio_play_spawn();   // 玩家出擊音效（敵方出擊無聲）
     }
 }
 
@@ -81,7 +82,7 @@ static void update_unit(Game *g, Unit *u, float dt)
             target->hp -= u->attack;
             u->cooldownTimer = u->cooldown;
             audio_play_hit();
-            if (target->hp <= 0) target->alive = false;
+            if (target->hp <= 0) { target->alive = false; audio_play_death(); }
         }
     }
     else if (baseDist <= u->range)
@@ -149,9 +150,15 @@ void game_update(Game *g, float dt)
         if (g->units[i].alive) count++;
     g->unitCount = count;
 
-    // 勝負判定
+    // 勝負判定（狀態切換的瞬間播一次音效）
     if (g->playerBase.hp <= 0)
+    {
         g->state = STATE_LOSE;
+        audio_play_lose();
+    }
     else if (g->enemyBase.hp <= 0)
+    {
         g->state = STATE_WIN;
+        audio_play_win();
+    }
 }
