@@ -9,19 +9,27 @@ static void unit_set_stats(Unit *u, UnitType type)
     {
         case UNIT_CAT_BASIC:   // 基本貓：便宜、均衡
             u->maxHp = 100;  u->attack = 10; u->speed = 60.0f;
-            u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 50;
+            u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 50; u->money = 0;
             break;
         case UNIT_CAT_TANK:    // 坦克貓：貴、血厚、慢
-            u->maxHp = 300;  u->attack = 15; u->speed = 40.0f;
-            u->range = 50.0f;  u->cooldown = 1.2f; u->cost = 100;
+            u->maxHp = 300;  u->attack = 2; u->speed = 40.0f;
+            u->range = 30.0f;  u->cooldown = 1.2f; u->cost = 100; u->money = 0;
             break;
         case UNIT_CAT_RANGED:  // 遠程貓：遠距離輸出
             u->maxHp = 80;   u->attack = 8;  u->speed = 50.0f;
-            u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75;
+            u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75; u->money = 0;
+            break;
+        case UNIT_CAT_Battle:  // 戰鬥貓：近距離輸出
+            u->maxHp = 200;   u->attack = 12;  u->speed = 70.0f;
+            u->range = 60.0f; u->cooldown = 0.8f; u->cost = 200; u->money = 0;
             break;
         case UNIT_ENEMY:       // 敵方單位
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
-            u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0;
+            u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0; u->money = 100;
+            break;
+        case UNIT_ENEMY_STRONG: // 強敵：血厚、攻高、稍慢（第二關起出現）
+            u->maxHp = 400;  u->attack = 20; u->speed = 45.0f;
+            u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0; u->money = 250;
             break;
     }
 }

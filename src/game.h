@@ -15,7 +15,7 @@
 #define BASE_X_ENEMY    1180.0f  // 敵方基地 X
 
 // ===== UI 出擊按鈕（下方選擇角色）=====
-#define NUM_SPAWN_BUTTONS 3
+#define NUM_SPAWN_BUTTONS 4
 #define BUTTON_W 170
 #define BUTTON_H 70
 #define BUTTON_GAP 30
@@ -23,7 +23,7 @@
 
 // ===== 枚舉 =====
 typedef enum {
-    STATE_TITLE,
+    STATE_LEVEL_SELECT,  // 關卡選擇畫面
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
@@ -33,7 +33,9 @@ typedef enum {
     UNIT_CAT_BASIC,   // 基本貓：便宜、均衡
     UNIT_CAT_TANK,    // 坦克貓：較貴、血厚慢速
     UNIT_CAT_RANGED,  // 遠程貓：遠距離攻擊
-    UNIT_ENEMY        // 敵方單位
+    UNIT_CAT_Battle,  // 戰鬥貓：近距離輸出
+    UNIT_ENEMY,       // 敵方單位
+    UNIT_ENEMY_STRONG // 強敵：第二關起出現，血厚攻高
 } UnitType;
 
 // ===== 結構 =====
@@ -50,6 +52,7 @@ typedef struct {
     float cooldownTimer;   // 攻擊冷卻計時器
     int direction;         // 1=向右(玩家方), -1=向左(敵方)
     int cost;              // 出擊費用（工人貓）
+    int money;             // 打倒敵人獲得的金錢
     bool isAttacking;      // 目前是否處於攻擊狀態
     bool alive;            // 是否存活
 } Unit;
@@ -64,6 +67,7 @@ typedef struct {
 // 遊戲整體狀態
 typedef struct {
     GameState state;
+    int level;                 // 目前關卡（0 起算）
     int money;                 // 工人貓（出擊資源）
     int maxMoney;
     Unit  units[MAX_UNITS];    // 所有單位
@@ -73,6 +77,9 @@ typedef struct {
     float enemySpawnTimer;     // 敵方出怪計時器
     float enemySpawnInterval;  // 敵方出怪間隔（秒）
     float incomeAccrue;        // 金錢累積器（被動收入用）
+    int   workerLevel;         // 工作貓升級等級（越高收入越快）
+    int   enemySpawnCount;     // 敵方累計出怪次數（供強敵輪替用）
+    int   maxEnemies;          // 本關存活的敵方單位上限
 } Game;
 
 // ===== 函式原型 =====
@@ -84,12 +91,22 @@ int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯�
 
 // --- 遊戲邏輯（game.c）---
 void game_init(Game *g);
+void game_init_level(Game *g, int level); // 以指定關卡開始遊戲
+void game_goto_level_select(Game *g);     // 回到關卡選擇畫面
+int  game_num_levels(void);               // 關卡總數
+const char* game_level_desc(int level);   // 關卡說明文字（給 UI 顯示）
 void game_update(Game *g, float dt);
 void game_spawnUnit(Game *g, UnitType type, int side); // side: 1=玩家, -1=敵方
+int  game_worker_upgrade_cost(const Game *g); // 下次工作貓升級費用
+bool game_upgrade_worker(Game *g);            // 嘗試升級工作貓，回傳成功與否
+float game_income_rate(const Game *g);        // 目前被動收入（金錢/秒）
+int  game_enemy_count(const Game *g);         // 存活的敵方單位數
 
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my);  // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
+int  level_button_hit(float mx, float my);  // 點到哪個關卡按鈕？回傳關卡索引，無則 -1
+int  worker_button_hit(float mx, float my); // 點到工作貓升級按鈕？回傳 1，無則 -1
 void audio_init(void);
 void audio_play_hit(void);
 
