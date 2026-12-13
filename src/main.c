@@ -12,8 +12,14 @@ int menu_main_hit(float mx, float my);
 int menu_cat_hit(float mx, float my);
 // 角色選擇畫面：點到「完成」按鈕？0=是, -1=否
 int menu_done_hit(float mx, float my);
-// 關卡選擇：點到哪個難度？回傳 Difficulty，無則 -1
-int menu_difficulty_hit(float mx, float my);
+// 關卡選擇：點到哪個箭頭？0=左, 1=右, -1=無
+int menu_diff_arrow_hit(float mx, float my);
+// 關卡選擇：點到「開始遊戲」？0=是, -1=否
+int menu_diff_start_hit(float mx, float my);
+// 關卡選擇：點到「上一頁」？0=是, -1=否
+int menu_diff_back_hit(float mx, float my);
+// 勝負畫面：點到哪個按鈕？0=重新開始, 1=回主選單, -1=無
+int menu_result_hit(float mx, float my);
 
 int main(void)
 {
@@ -33,10 +39,21 @@ int main(void)
     // 先初始化一輪後停在主選單（選關卡時會重新初始化）
     game_init(&game, DIFF_NORMAL);
     game.state = STATE_MENU;
+    game.menuDiff = DIFF_NORMAL; // 關卡選擇畫面的游標初始位置
+
+    int shotCount = 0; // F12 截圖計數
+
+    // 測試模式：設定環境變數 CATWAR_TEST=1 時，自動走選單流程並截圖（開發驗證用）
+    const char *testMode = getenv("CATWAR_TEST");
+    int testStep = 0, testFrame = 0;
 
     while (!WindowShouldClose())
     {
         float dt = GetFrameTime();
+
+        // F12：截圖存檔（方便測試／記錄畫面）
+        if (IsKeyPressed(KEY_F12))
+            TakeScreenshot(TextFormat("screenshot_%02d.png", ++shotCount));
 
         if (game.state == STATE_MENU)
         {
@@ -82,14 +99,24 @@ int main(void)
         }
         else if (game.state == STATE_DIFFICULTY)
         {
-            // 關卡選擇：點難度開始遊戲（game_init 會套用 loadout）；Esc 回主選單
+            // 關卡選擇：左右鍵／箭頭按鈕切換難度；「開始遊戲」開打；「上一頁」回角色選擇
+            if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A))
+                game.menuDiff = (Difficulty)((game.menuDiff + NUM_DIFFICULTIES - 1) % NUM_DIFFICULTIES);
+            if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D))
+                game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
             if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
+                game.state = STATE_CAT_SELECT;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
-                int d = menu_difficulty_hit(GetMouseX(), GetMouseY());
-                if (d >= 0)
-                    game_init(&game, (Difficulty)d);
+                int a = menu_diff_arrow_hit(GetMouseX(), GetMouseY());
+                if (a == 0)
+                    game.menuDiff = (Difficulty)((game.menuDiff + NUM_DIFFICULTIES - 1) % NUM_DIFFICULTIES);
+                else if (a == 1)
+                    game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
+                else if (menu_diff_start_hit(GetMouseX(), GetMouseY()) >= 0)
+                    game_init(&game, game.menuDiff); // game_init 會套用 loadout
+                else if (menu_diff_back_hit(GetMouseX(), GetMouseY()) >= 0)
+                    game.state = STATE_CAT_SELECT;
             }
         }
         else if (game.state == STATE_PLAYING)
@@ -108,13 +135,24 @@ int main(void)
         }
         else // STATE_WIN / STATE_LOSE
         {
-            // R：同難度重來；Esc：回主選單
+            // R：同難度重來；Esc：回主選單；畫面按鈕與之等效
             if (IsKeyPressed(KEY_R))
                 game_init(&game, game.difficulty);
             if (IsKeyPressed(KEY_ESCAPE))
             {
                 game_init(&game, game.difficulty);
                 game.state = STATE_MENU;
+            }
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int b = menu_result_hit(GetMouseX(), GetMouseY());
+                if (b == 0)
+                    game_init(&game, game.difficulty);
+                else if (b == 1)
+                {
+                    game_init(&game, game.difficulty);
+                    game.state = STATE_MENU;
+                }
             }
         }
 
@@ -125,6 +163,54 @@ int main(void)
         BeginDrawing();
             game_render(&game);
         EndDrawing();
+
+        // --- 測試模式：自動換頁＋截圖（在繪製後執行，確保截到當頁畫面）---
+        if (testMode && testMode[0] == '1')
+        {
+            int hold = (testStep == 6) ? 2400 : 30; // 步驟 6 等 40 秒讓威脅值上升、出現多層級敵人
+            testFrame++;
+            if (testFrame >= hold)
+            {
+                testFrame = 0;
+                switch (testStep)
+                {
+                    case 0: // 主選單 → 關卡選擇
+                        game.state = STATE_DIFFICULTY;
+                        testStep = 1;
+                        break;
+                    case 1: // 截圖：關卡選擇（難度 1）→ 切到難度 2
+                        TakeScreenshot("test_1_difficulty.png");
+                        game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
+                        testStep = 2;
+                        break;
+                    case 2: // 截圖：難度 2 → 切到難度 3
+                        TakeScreenshot("test_2_difficulty.png");
+                        game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
+                        testStep = 3;
+                        break;
+                    case 3: // 截圖：難度 3 → 上一頁回角色選擇
+                        TakeScreenshot("test_3_difficulty.png");
+                        game.state = STATE_CAT_SELECT;
+                        testStep = 4;
+                        break;
+                    case 4: // 截圖：角色選擇 → 強制進入勝負畫面驗證按鈕
+                        TakeScreenshot("test_4_catselect.png");
+                        game.state = STATE_WIN;
+                        testStep = 5;
+                        break;
+                    case 5: // 截圖：勝利畫面（含按鈕）→ 開噩夢實戰驗證敵方外觀
+                        TakeScreenshot("test_5_win.png");
+                        game_init(&game, DIFF_NIGHTMARE);
+                        testStep = 6;
+                        break;
+                    case 6: // 截圖：實戰畫面（多層級敵人）→ 結束
+                        TakeScreenshot("test_6_gameplay.png");
+                        CloseWindow();
+                        return 0;
+                    default: break;
+                }
+            }
+        }
     }
 
     CloseWindow();

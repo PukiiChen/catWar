@@ -122,6 +122,7 @@ typedef struct {
     float enemySpawnInterval;  // 敵方出怪間隔（秒）
     float incomeAccrue;        // 金錢累積器（被動收入用）
     Difficulty difficulty;     // 目前難度
+    Difficulty menuDiff;       // 關卡選擇畫面目前游標選到的難度（左右切換）
     float elapsedTime;         // 遊戲已進行時間（秒），供出怪時間軸使用
 
     // --- 出擊貓咪選擇（B：首頁挑三隻）---
