@@ -9,8 +9,14 @@
 // raylib 預設字型不支援中文，載入系統中文字型（Noto Sans TC）。
 // 由於 LoadFontEx 只載入指定的 codepoints，且手動列舉容易與字串實際碼位不一致，
 // 這裡改為「執行期掃描所有 UI 字串」自動收集 codepoint，確保 atlas 與文字完全吻合。
-static Font uiFont = { 0 };
+// 字型依 UI 實際使用尺寸各載入一份 atlas，繪製時 1:1 取樣，避免縮放模糊。
+#define UI_FONT_SLOTS 8
+static Font uiFonts[UI_FONT_SLOTS];
+static int uiFontSizes[UI_FONT_SLOTS];
+static int uiFontCount = 0;
 static bool fontLoaded = false;
+
+static const int UI_FONT_SIZES[] = { 18, 20, 24, 40 };
 
 // 遊戲中所有會繪製的非 ASCII 文字（含標點），供收集 codepoint。
 static const char *const ui_texts[] = {
@@ -58,20 +64,48 @@ static void init_font(void)
         "assets/font.ttf",                     // 自帶字型（優先）
         "C:/Windows/Fonts/NotoSansTC-VF.ttf",  // Noto Sans TC（繁中）
     };
+    const int sizeCount = (int)(sizeof(UI_FONT_SIZES) / sizeof(UI_FONT_SIZES[0]));
     for (int i = 0; i < 2; i++)
     {
         if (!FileExists(paths[i])) continue;
-        Font f = LoadFontEx(paths[i], 32, cps, n);
-        if (f.texture.id != 0) { uiFont = f; fontLoaded = true; return; }
+        for (int s = 0; s < sizeCount && uiFontCount < UI_FONT_SLOTS; s++)
+        {
+            Font f = LoadFontEx(paths[i], UI_FONT_SIZES[s], cps, n);
+            if (f.texture.id != 0)
+            {
+                SetTextureFilter(f.texture, TEXTURE_FILTER_POINT);
+                uiFonts[uiFontCount] = f;
+                uiFontSizes[uiFontCount] = UI_FONT_SIZES[s];
+                uiFontCount++;
+            }
+        }
+        if (uiFontCount > 0) { fontLoaded = true; return; }
     }
     fontLoaded = false; // 找不到中文字型，退回預設（中文會顯示 ?）
+}
+
+// 選出與要求尺寸最接近的已載入 atlas（皆為 1:1 繪製，避免縮放模糊）
+static int pick_font(int fontSize)
+{
+    int best = 0;
+    int bestDiff = uiFontSizes[0] > fontSize ? uiFontSizes[0] - fontSize : fontSize - uiFontSizes[0];
+    for (int i = 1; i < uiFontCount; i++)
+    {
+        int diff = uiFontSizes[i] > fontSize ? uiFontSizes[i] - fontSize : fontSize - uiFontSizes[i];
+        if (diff < bestDiff) { best = i; bestDiff = diff; }
+    }
+    return best;
 }
 
 // 以載入的字型繪製文字（自動退回預設字型）
 static void draw_text(const char *text, int x, int y, int fontSize, Color color)
 {
     if (fontLoaded)
-        DrawTextEx(uiFont, text, (Vector2){ (float)x, (float)y }, (float)fontSize, 1.0f, color);
+    {
+        int fi = pick_font(fontSize);
+        DrawTextEx(uiFonts[fi], text, (Vector2){ (float)x, (float)y },
+                   (float)uiFontSizes[fi], 1.0f, color);
+    }
     else
         DrawText(text, x, y, fontSize, color);
 }
@@ -80,7 +114,10 @@ static void draw_text(const char *text, int x, int y, int fontSize, Color color)
 static int measure_text(const char *text, int fontSize)
 {
     if (fontLoaded)
-        return (int)MeasureTextEx(uiFont, text, (float)fontSize, 1.0f).x;
+    {
+        int fi = pick_font(fontSize);
+        return (int)MeasureTextEx(uiFonts[fi], text, (float)uiFontSizes[fi], 1.0f).x;
+    }
     return MeasureText(text, fontSize);
 }
 
@@ -91,6 +128,8 @@ typedef struct {
     Texture2D tex;
     Texture2D tint;
     bool ok;
+    int contentW;   // alpha 內容寬（像素），血條貼合用
+    int contentCx;  // alpha 內容水平中心（像素），血條對準頭部用
 } Sprite;
 
 static Sprite sprBg, sprTopbar, sprButton;
@@ -106,6 +145,26 @@ static bool load_sprite(const char *path, Sprite *out, bool makeTint)
 
     out->tex = LoadTextureFromImage(img);
     SetTextureFilter(out->tex, TEXTURE_FILTER_POINT);
+
+    // 計算貼圖實際內容範圍（alpha bbox），血條貼合貓身、對準頭部用。
+    // 注意：貓咪表為兩幀（左 48px、右 48px），只取第一幀計算，
+    // 否則寬度會變成兩幀合計。
+    // 僅對帶 alpha 通道（R8G8B8A8，每像素 4 bytes）的圖計算；
+    // 其他格式（如 bg 的 R8G8B8，3 bytes/像素）若照 4 bytes 讀會越界。
+    out->contentW = 0;
+    out->contentCx = 0;
+    if (img.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+    {
+        const unsigned char *p = (const unsigned char *)img.data;
+        int frameW = img.width / 2;          // 兩幀表：單格寬
+        int minX = frameW, maxX = -1;
+        for (int y = 0; y < img.height; y++)
+            for (int x = 0; x < frameW; x++)
+                if (p[(y * img.width + x) * 4 + 3] > 0)
+                { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+        out->contentW = (maxX >= minX) ? (maxX - minX + 1) : 0;
+        out->contentCx = (maxX >= minX) ? (minX + maxX) / 2 : frameW / 2;
+    }
 
     if (makeTint)
     {
@@ -195,12 +254,18 @@ static void draw_unit(const Unit *u)
                                (int)w + 4, (int)h + 4, RED);
     }
 
-    // 血量條
+    // 血量條（寬度貼合貼圖實際內容，水平對準貓頭正上方）
     float ratio = (float)u->hp / u->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
-    int barW = (int)w;
+    int barW = (sprCat[u->type].ok && sprCat[u->type].contentW > 0)
+             ? sprCat[u->type].contentW * (int)scale : (int)w;
     int barH = 4;
-    int bx = (int)(u->x - w/2);
+    // 貼圖內容中心相對格心的偏移（翻轉時鏡像），讓血條正好在頭上
+    float cxOff = 0.0f;
+    if (sprCat[u->type].ok && sprCat[u->type].contentW > 0)
+        cxOff = (float)(sprCat[u->type].contentCx - 24) * scale
+              * (u->direction < 0 ? -1.0f : 1.0f);
+    int bx = (int)(u->x + cxOff - barW / 2.0f);
     int by = (int)(u->y - h) - 8;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, GREEN);
