@@ -2,6 +2,7 @@
 *.o
 *.obj
 *.exe
+*.d
 build/
 bin/
 
