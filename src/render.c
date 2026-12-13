@@ -22,7 +22,7 @@ static const char *const ui_texts[] = {
     // 主選單
     "貓咪大戰爭", "選擇角色", "開始遊戲", "挑好貓咪、選個關卡，出發！",
     // 角色選擇畫面
-    "角色選擇", "最多選 10 隻出擊貓咪", "已選", "完成", "Esc 返回", "點擊卡片選／取消", "費用",
+    "角色選擇", "最多選 5 隻出擊貓咪", "已選", "完成", "Esc 返回", "點擊卡片選／取消", "費用",
     // 關卡（難度）選擇畫面
     "關卡選擇", "用左右箭頭切換關卡", "上一頁",
     "簡單", "普通", "困難", "極限", "噩夢",
@@ -590,7 +590,7 @@ static void draw_cat_select(const Game *g)
     draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 44, (Color){ 60, 60, 90, 255 });
 
     // 說明 + 目前選取數量
-    const char *label = "最多選 10 隻出擊貓咪";
+    const char *label = "最多選 5 隻出擊貓咪";
     int lw = measure_text(label, 22);
     draw_text(label, (SCREEN_WIDTH - lw) / 2, 96, 22, (Color){ 110, 110, 140, 255 });
 

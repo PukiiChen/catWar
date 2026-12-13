@@ -15,13 +15,13 @@
 #define BASE_X_ENEMY    100.0f  // 敵方基地 X（左側）
 
 // ===== UI 出擊按鈕（下方選擇角色，分兩列、每列 5 個）=====
-#define NUM_SPAWN_BUTTONS 10
+#define NUM_SPAWN_BUTTONS 5
 #define BUTTON_W 150
 #define BUTTON_H 56
 #define BUTTON_GAP 12      // 同列按鈕的水平間距
 #define BUTTON_ROW_GAP 8   // 兩列之間的垂直間距
 #define BUTTON_COLS 5      // 每列 5 個
-#define BUTTON_Y (SCREEN_HEIGHT - 12 - BUTTON_H * 2 - BUTTON_ROW_GAP) // 上列 Y
+#define BUTTON_Y (SCREEN_HEIGHT - 12 - BUTTON_H) // 單列 Y（最多 5 隻＝一列）
 
 // 同陣營單位之間的最小間距（避免完全重疊、形成排隊）
 #define UNIT_SPACING 26.0f
