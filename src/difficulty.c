@@ -17,12 +17,12 @@ static float rand01(void)
 //  - minTier/maxTier 限制敵人強度範圍；healer/rusherChance 控制特殊行為出現率。
 //  - eventInterval 控制特殊波次頻率（0=不觸發）。
 static const DifficultyConfig configs[NUM_DIFFICULTIES] = {
-    // name       hp   atk  spd  intv  jit  inc  start ramp   min max  heal  rush evInt evJit
-    { "簡單",    0.7f, 0.7f, 0.90f, 4.5f, 1.0f, 1.20f, 250, 0.004f, 0, 1, 0.00f, 0.00f, 0.0f, 0.0f },
-    { "普通",    1.0f, 1.0f, 1.00f, 3.5f, 0.8f, 1.00f, 200, 0.006f, 0, 2, 0.05f, 0.00f, 45.0f, 10.0f },
-    { "困難",    1.4f, 1.3f, 1.05f, 2.8f, 0.7f, 0.90f, 180, 0.008f, 1, 3, 0.08f, 0.08f, 35.0f, 8.0f },
-    { "極限",    1.8f, 1.6f, 1.10f, 2.2f, 0.6f, 0.85f, 160, 0.010f, 2, 4, 0.10f, 0.10f, 28.0f, 7.0f },
-    { "噩夢",    2.4f, 2.0f, 1.15f, 1.6f, 0.5f, 0.80f, 150, 0.013f, 2, 4, 0.12f, 0.12f, 20.0f, 6.0f },
+    // name       hp   atk  spd  intv  jit  floor inc  start ramp   min max  heal  rush evInt evJit
+    { "簡單",    0.6f, 0.5f, 0.85f, 5.0f, 1.0f, 0.80f, 1.30f, 300, 0.003f, 0, 1, 0.00f, 0.00f, 0.0f, 0.0f },
+    { "普通",    1.0f, 1.0f, 1.00f, 3.5f, 0.8f, 0.65f, 1.00f, 200, 0.006f, 0, 2, 0.05f, 0.00f, 45.0f, 10.0f },
+    { "困難",    1.4f, 1.3f, 1.05f, 2.8f, 0.7f, 0.60f, 0.90f, 180, 0.008f, 1, 3, 0.08f, 0.08f, 35.0f, 8.0f },
+    { "極限",    1.8f, 1.6f, 1.10f, 2.2f, 0.6f, 0.60f, 0.85f, 160, 0.010f, 2, 4, 0.10f, 0.10f, 28.0f, 7.0f },
+    { "噩夢",    2.4f, 2.0f, 1.15f, 1.6f, 0.5f, 0.60f, 0.80f, 150, 0.013f, 2, 4, 0.12f, 0.12f, 20.0f, 6.0f },
 };
 
 const DifficultyConfig* difficulty_config(Difficulty d)
@@ -78,17 +78,17 @@ float difficulty_next_interval(Difficulty d, float elapsed)
 {
     const DifficultyConfig *cfg = difficulty_config(d);
 
-    // 時間壓縮：180 秒後最多加快 40%
+    // 時間壓縮：依難度下限決定後期最多加快多少
     float speedup = 1.0f - (elapsed / 180.0f);
-    if (speedup < 0.6f) speedup = 0.6f;
+    if (speedup < cfg->accelFloor) speedup = cfg->accelFloor;
 
     float interval = cfg->baseSpawnInterval * speedup;
 
     // 隨機擾動（±spawnJitter），讓出怪時間不固定
     interval += (rand01() * 2.0f - 1.0f) * cfg->spawnJitter;
 
-    // 下限，避免後期间隔過短導致單位塞爆
-    if (interval < 0.8f) interval = 0.8f;
+    // 下限，避免後期出怪間隔過短導致單位塞爆
+    if (interval < 1.5f) interval = 1.5f;
     return interval;
 }
 

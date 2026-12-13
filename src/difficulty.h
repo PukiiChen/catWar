@@ -14,6 +14,7 @@ typedef struct {
     float enemySpeedMul;       // 敵人速度倍率
     float baseSpawnInterval;   // 基礎出怪間隔（秒）
     float spawnJitter;         // 出怪間隔隨機擾動（±秒）
+    float accelFloor;          // 出怪加速下限：speedup 的最低值（越小→後期出怪越快）
     float incomeMul;           // 玩家被動收入倍率
     int   startMoney;          // 初始金錢
     float threatRamp;          // 威脅值隨時間上升速率（每秒）
