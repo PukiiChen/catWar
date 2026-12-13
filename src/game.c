@@ -102,7 +102,9 @@ void game_spawnEnemyBehavior(Game *g, UnitType type, EnemyTier tier, UnitBehavio
     if (slot < 0) return; // 已達單位上限
 
     Unit *u = &g->units[slot];
-    float x = g->enemyBase.x + 60.0f;  // 敵方基地在左側，往前(右)生成
+    // 出生點加微小隨機偏移：避免同一幀生成多隻（如突襲波次）時全部疊在同一座標，
+    // 導致排隊邏輯（只擋「嚴格在前」的友軍）無法拉開、整團黏住。
+    float x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);
     unit_init(u, type, 1, x, GROUND_Y);  // 往右移動
 
     // 只有基礎敵人才套用強度分級與難度倍率；
@@ -194,8 +196,10 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     Unit *u = &g->units[slot];
     // 我方基地在右側→往前(左)生成、往左走；敵方基地在左側→往前(右)生成、往右走
     float x, dir;
-    if (side == 1) { x = g->playerBase.x - 60.0f; dir = -1; }
-    else           { x = g->enemyBase.x + 60.0f;  dir = 1; }
+    // 出生點加微小隨機偏移：避免同一幀生成多隻時全部疊在同一座標，
+    // 導致排隊邏輯（只擋「嚴格在前」的友軍）無法拉開、整團黏住。
+    if (side == 1) { x = g->playerBase.x - 60.0f + (float)(rand() % 17 - 8); dir = -1; }
+    else           { x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);  dir = 1; }
     unit_init(u, type, dir, x, GROUND_Y);
 
     // 玩家方扣除金錢（費用在建立單位後已確認支付得起）

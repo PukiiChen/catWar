@@ -23,10 +23,12 @@
 #define BUTTON_COLS 5      // 每列 5 個
 #define BUTTON_Y (SCREEN_HEIGHT - 12 - BUTTON_H) // 單列 Y（最多 5 隻＝一列）
 
-// 同陣營單位之間的最小間距（避免完全重疊、形成排隊）
-#define UNIT_SPACING 26.0f
-// 敵方單位數量上限（保留槽位給玩家，避免敵方佔滿 MAX_UNITS）
-#define MAX_ENEMY_UNITS 30
+// 同陣營單位之間的最小間距（避免完全重疊、形成排隊）。
+// 需大於角色圖寬（我方 30、敵方最大 46）才不會互相疊在一起。
+#define UNIT_SPACING 34.0f
+// 敵方單位數量上限（保留槽位給玩家，避免敵方佔滿 MAX_UNITS）。
+// 下調以降低戰場擁擠度。
+#define MAX_ENEMY_UNITS 18
 // 玩家可選擇的貓咪種類數（見 UnitType），一次最多上場 NUM_SPAWN_BUTTONS 隻
 #define NUM_PLAYER_CATS 12
 
