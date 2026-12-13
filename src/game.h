@@ -26,7 +26,9 @@
 
 // ===== 枚舉 =====
 typedef enum {
-    STATE_MENU,      // 難度選單（遊戲開始畫面）
+    STATE_MENU,        // 主選單（標題 + 大按鈕）
+    STATE_CAT_SELECT,  // 角色選擇畫面（挑最多 3 隻出擊貓）
+    STATE_DIFFICULTY,  // 關卡（難度）選擇畫面
     STATE_TITLE,
     STATE_PLAYING,
     STATE_WIN,
@@ -155,6 +157,14 @@ void game_trigger_event(Game *g, int eventId);         // 觸發特殊事件（B
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
+int  menu_main_hit(float mx, float my);
+// 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0~3，無則 -1
+int  menu_cat_hit(float mx, float my);
+// 角色選擇畫面：點到「完成」按鈕？回傳 0=是, -1=否
+int  menu_done_hit(float mx, float my);
+// 關卡選擇畫面：點到哪個難度？回傳 Difficulty 0~4，無則 -1
+int  menu_difficulty_hit(float mx, float my);
 void audio_init(void);
 void audio_play_hit(void);
 

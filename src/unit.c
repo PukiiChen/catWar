@@ -22,7 +22,7 @@ static void unit_set_stats(Unit *u, UnitType type)
         case UNIT_CAT_HEALER:  // 補血貓：不攻擊、治療友軍（C：行為多樣化）
             u->maxHp = 90;   u->attack = 0;  u->speed = 45.0f;
             u->range = 150.0f; u->cooldown = 1.5f; u->cost = 100;
-            u->healPower = 25;  // 每次治療量
+            u->healPower = 20;  // 每次治療量（改為後方支援後生存力大增，調降以維持平衡）
             break;
         case UNIT_ENEMY:       // 敵方單位（基礎值，實際由 tier 覆蓋）
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;

@@ -9,6 +9,8 @@
 #define INCOME_RATE        10.0f  // 被動收入基準（工人貓/秒），實際依難度倍率縮放
 #define BASE_DAMAGE_MONEY  0.5f   // 對敵方基地每點傷害獲得的金錢
 #define GRACE_TIME         2.0f   // 開場緩衝：前 2 秒不出怪，讓玩家準備
+#define HEALER_HOLD_DIST  70.0f   // 補血單位與前線友軍保持的後方距離
+#define HEALER_STOP_EPS    8.0f   // 補血單位接近期望位置時的停止閾值
 
 // 初始化遊戲狀態（依指定難度）
 void game_init(Game *g, Difficulty diff)
@@ -182,9 +184,10 @@ static void update_unit(Game *g, Unit *u, float dt)
     if (u->cooldownTimer > 0.0f)
         u->cooldownTimer -= dt;
 
-    // ===== 補血行為：不攻擊，治療範圍內血量比例最低的友軍 =====
+    // ===== 補血行為：後方支援，不攻擊，治療範圍內血量比例最低的友軍 =====
     if (u->behavior == BEHAVIOR_HEALER)
     {
+        // 1) 尋找範圍內最需要治療的友軍
         Unit *ally = NULL;
         float worstRatio = 1.0f;
         for (int i = 0; i < MAX_UNITS; i++)
@@ -206,8 +209,39 @@ static void update_unit(Game *g, Unit *u, float dt)
             stop = true; // 正在治療：暫停下
         }
         u->isAttacking = false;
+
+        // 2) 後方站位：跟在最前面的前線友軍後方，不盲目往前衝
         if (!stop)
-            u->x += u->speed * u->direction * dt; // 沒人要補就繼續前進
+        {
+            Unit *front = NULL;
+            float bestProgress = -1e9f;
+            for (int i = 0; i < MAX_UNITS; i++)
+            {
+                Unit *a = &g->units[i];
+                if (!a->alive || a == u) continue;
+                if ((a->type != UNIT_ENEMY) != isPlayer) continue;
+                // 不跟隨突進兵（會直衝送頭）與其他補血單位
+                if (a->behavior == BEHAVIOR_RUSHER || a->behavior == BEHAVIOR_HEALER) continue;
+                float progress = isPlayer ? -a->x : a->x; // 越大 = 越接近敵方
+                if (progress > bestProgress) { bestProgress = progress; front = a; }
+            }
+
+            if (front)
+            {
+                // 期望位置：前線友軍後方 HEALER_HOLD_DIST 處（可前進也可後退）
+                float desired = front->x - (float)u->direction * HEALER_HOLD_DIST;
+                float diff = desired - u->x;
+                if (fabsf(diff) > HEALER_STOP_EPS)
+                {
+                    // 追趕機制：前線超出治療範圍的 70% 時加速趕隊，
+                    // 確保補血貓不會因速度較慢而掉出治療範圍。
+                    float spd = (fabsf(front->x - u->x) > u->range * 0.7f)
+                              ? u->speed * 1.5f : u->speed;
+                    u->x += (diff > 0.0f ? 1.0f : -1.0f) * spd * dt;
+                }
+            }
+            // 沒有前線友軍時：原地待命，等友軍出現再跟隨
+        }
         return;
     }
 

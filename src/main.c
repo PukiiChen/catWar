@@ -1,15 +1,19 @@
 // main.c - Cat War 進入點與主迴圈
-// 流程：難度選單 → 遊戲 → 勝負（可同難度重來）。
+// 流程：主選單 →（角色選擇／關卡選擇）→ 遊戲 → 勝負（可同難度重來）。
 #include "raylib.h"
 #include "game.h"
 #include "difficulty.h"
 #include <stdlib.h>
 #include <time.h>
 
-// 選單：判斷滑鼠點到哪個難度按鈕，回傳Difficulty，無則 -1
-int menu_difficulty_hit(float mx, float my);
-// 選單：判斷滑鼠點到哪個出擊貓咪卡片，回傳索引 0~3，無則 -1
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
+int menu_main_hit(float mx, float my);
+// 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0~3，無則 -1
 int menu_cat_hit(float mx, float my);
+// 角色選擇畫面：點到「完成」按鈕？0=是, -1=否
+int menu_done_hit(float mx, float my);
+// 關卡選擇：點到哪個難度？回傳 Difficulty，無則 -1
+int menu_difficulty_hit(float mx, float my);
 
 int main(void)
 {
@@ -20,13 +24,13 @@ int main(void)
     Game game;
     audio_init();
 
-    // 預設出擊貓咪（基本/坦克/遠程），供首頁「選擇出擊貓咪」顯示與套用
+    // 預設出擊貓咪（基本/坦克/遠程），供角色選擇畫面顯示與套用
     for (int i = 0; i < NUM_PLAYER_CATS; i++) game.catPicked[i] = false;
     game.catPicked[UNIT_CAT_BASIC] = true;
     game.catPicked[UNIT_CAT_TANK]  = true;
     game.catPicked[UNIT_CAT_RANGED] = true;
 
-    // 先初始化一輪後停在選單（選難度時會重新初始化）
+    // 先初始化一輪後停在主選單（選關卡時會重新初始化）
     game_init(&game, DIFF_NORMAL);
     game.state = STATE_MENU;
 
@@ -36,8 +40,21 @@ int main(void)
 
         if (game.state == STATE_MENU)
         {
-            // 選單：先判斷是否點到「出擊貓咪卡片」（切換選取），
-            //       否則判斷是否點到「難度按鈕」（開始遊戲）。
+            // 主選單：點「選擇角色」進角色選擇、點「開始遊戲」進關卡選擇
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int m = menu_main_hit(GetMouseX(), GetMouseY());
+                if (m == 0)
+                    game.state = STATE_CAT_SELECT;
+                else if (m == 1)
+                    game.state = STATE_DIFFICULTY;
+            }
+        }
+        else if (game.state == STATE_CAT_SELECT)
+        {
+            // 角色選擇：點卡片切換選取（最多 3 隻）；按「完成」或 Esc 回主選單
+            if (IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_MENU;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int c = menu_cat_hit(GetMouseX(), GetMouseY());
@@ -57,12 +74,22 @@ int main(void)
                             game.catPicked[c] = true;
                     }
                 }
-                else
+                else if (menu_done_hit(GetMouseX(), GetMouseY()) >= 0)
                 {
-                    int d = menu_difficulty_hit(GetMouseX(), GetMouseY());
-                    if (d >= 0)
-                        game_init(&game, (Difficulty)d);
+                    game.state = STATE_MENU;
                 }
+            }
+        }
+        else if (game.state == STATE_DIFFICULTY)
+        {
+            // 關卡選擇：點難度開始遊戲（game_init 會套用 loadout）；Esc 回主選單
+            if (IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_MENU;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int d = menu_difficulty_hit(GetMouseX(), GetMouseY());
+                if (d >= 0)
+                    game_init(&game, (Difficulty)d);
             }
         }
         else if (game.state == STATE_PLAYING)
@@ -81,7 +108,7 @@ int main(void)
         }
         else // STATE_WIN / STATE_LOSE
         {
-            // R：同難度重來；Esc：回選單
+            // R：同難度重來；Esc：回主選單
             if (IsKeyPressed(KEY_R))
                 game_init(&game, game.difficulty);
             if (IsKeyPressed(KEY_ESCAPE))
