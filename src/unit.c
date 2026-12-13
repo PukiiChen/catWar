@@ -19,6 +19,11 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->maxHp = 80;   u->attack = 8;  u->speed = 50.0f;
             u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75;
             break;
+        case UNIT_CAT_HEALER:  // 補血貓：不攻擊、治療友軍（C：行為多樣化）
+            u->maxHp = 90;   u->attack = 0;  u->speed = 45.0f;
+            u->range = 150.0f; u->cooldown = 1.5f; u->cost = 100;
+            u->healPower = 25;  // 每次治療量
+            break;
         case UNIT_ENEMY:       // 敵方單位（基礎值，實際由 tier 覆蓋）
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0;
@@ -68,8 +73,36 @@ void unit_init(Unit *u, UnitType type, int direction, float x, float y)
     u->isAttacking = false;
     u->alive = true;
     u->tier = 0;  // 預設無分級（敵方由 unit_apply_enemy_tier 覆蓋）
+    u->healPower = 0;
+    // 依類型預設行為：補血貓為補血，其餘為戰鬥（敵方行為另行指派）
+    u->behavior = (type == UNIT_CAT_HEALER) ? BEHAVIOR_HEALER : BEHAVIOR_FIGHTER;
     unit_set_stats(u, type);
     u->hp = u->maxHp;
+}
+
+// 套用行為對屬性的修正（C：敵人行為多樣化）。
+// 補血：不攻擊、治療範圍大、間隔固定；突進：更快但血更少。
+// healPower 由呼叫端（game.c）依難度/強度設定，這裡只給內建預設。
+void unit_apply_behavior(Unit *u, UnitBehavior beh)
+{
+    u->behavior = beh;
+    switch (beh)
+    {
+        case BEHAVIOR_HEALER:
+            u->attack = 0;            // 補血貓不攻擊
+            u->range = 150.0f;        // 治療範圍
+            u->cooldown = 1.5f;       // 治療間隔
+            if (u->healPower <= 0) u->healPower = 20; // 預設補量（可被呼叫端覆蓋）
+            break;
+        case BEHAVIOR_RUSHER:
+            u->speed *= 1.6f;                    // 速度更快
+            u->maxHp = (int)(u->maxHp * 0.6f);   // 血量更少
+            u->hp = u->maxHp;
+            break;
+        case BEHAVIOR_FIGHTER:
+        default:
+            break;
+    }
 }
 
 // 取得某類型的出擊費用（供 UI 按鈕顯示，不需建立單位）

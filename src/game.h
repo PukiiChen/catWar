@@ -21,6 +21,9 @@
 #define BUTTON_GAP 30
 #define BUTTON_Y (SCREEN_HEIGHT - BUTTON_H - 20)
 
+// 玩家可選擇的貓咪種類數（基本/坦克/遠程/補血），一次最多上場 NUM_SPAWN_BUTTONS 隻
+#define NUM_PLAYER_CATS 4
+
 // ===== 枚舉 =====
 typedef enum {
     STATE_MENU,      // 難度選單（遊戲開始畫面）
@@ -34,8 +37,25 @@ typedef enum {
     UNIT_CAT_BASIC,   // 基本貓：便宜、均衡
     UNIT_CAT_TANK,    // 坦克貓：較貴、血厚慢速
     UNIT_CAT_RANGED,  // 遠程貓：遠距離攻擊
+    UNIT_CAT_HEALER,  // 補血貓：不攻擊、治療範圍內友軍
     UNIT_ENEMY        // 敵方單位
 } UnitType;
+
+// ===== 單位行為（C：行為多樣化）=====
+// 與 tier 獨立：決定單位的「做什麼」，而非「多強」。
+typedef enum {
+    BEHAVIOR_FIGHTER,  // 一般戰鬥：接近敵人並攻擊
+    BEHAVIOR_HEALER,   // 補血：不攻擊，定期治療範圍內血量最低的友軍
+    BEHAVIOR_RUSHER,   // 突進：速度快、血量低，直衝對方基地（無視小兵）
+} UnitBehavior;
+
+// ===== 特殊波次／事件（B）=====
+#define NUM_EVENTS 3
+typedef enum {
+    EVENT_RAID = 0,     // 突襲波次：短時間大量出怪
+    EVENT_ELITE,        // 精英來襲：生成一隻高強度敵人（王/精英）
+    EVENT_HEAL_WAVE,    // 補血增援：生成補血貓
+} EventType;
 
 // ===== 難度（五關，選單可選）=====
 // 每個難度使用不同的敵人組合與出怪節奏（見 difficulty.c）。
@@ -74,6 +94,8 @@ typedef struct {
     int direction;         // 移動方向：1=向右, -1=向左（我方往左、敵方往右）
     int cost;              // 出擊費用（工人貓）
     int tier;              // 敵人強度分級（僅敵方使用；貓咪為 0）
+    UnitBehavior behavior; // 行為（戰鬥/補血/突進）
+    int healPower;         // 補血量（僅補血單位使用）
     bool isAttacking;      // 目前是否處於攻擊狀態
     bool alive;            // 是否存活
 } Unit;
@@ -99,6 +121,17 @@ typedef struct {
     float incomeAccrue;        // 金錢累積器（被動收入用）
     Difficulty difficulty;     // 目前難度
     float elapsedTime;         // 遊戲已進行時間（秒），供出怪時間軸使用
+
+    // --- 出擊貓咪選擇（B：首頁挑三隻）---
+    bool     catPicked[NUM_PLAYER_CATS]; // 選單中每種貓是否被選（持久化）
+    UnitType loadout[NUM_SPAWN_BUTTONS]; // 本場上場的貓咪（最多 3 隻）
+    int      loadoutCount;                // loadout 中實際數量
+
+    // --- 特殊波次／事件（B）---
+    float eventTimer;        // 距離下次事件的計時器
+    float eventInterval;     // 下次事件間隔（秒，含隨機）
+    int   activeEvent;       // 目前觸發的事件種類（-1=無）
+    float eventBannerTime;   // 事件橫幅剩餘顯示時間（秒）
 } Game;
 
 // ===== 函式原型 =====
@@ -108,16 +141,20 @@ void unit_init(Unit *u, UnitType type, int direction, float x, float y);
 void base_init(Base *b, bool isPlayerBase);
 int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯示）
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier); // 依強度分級設定敵方屬性（character 分支可細化）
+void unit_apply_behavior(Unit *u, UnitBehavior beh); // 套用行為修正（補血/突進）
 
 // --- 遊戲邏輯（game.c）---
 void game_init(Game *g, Difficulty diff);
 void game_update(Game *g, float dt);
 void game_spawnUnit(Game *g, UnitType type, int side); // side: 1=玩家, -1=敵方
 void game_spawnEnemy(Game *g, EnemyTier tier);         // 依強度分級生成敵方單位
+void game_spawnEnemyBehavior(Game *g, EnemyTier tier, UnitBehavior beh); // 指定行為的敵方單位
+void game_apply_loadout(Game *g);                      // 由 catPicked 建立本場 loadout
+void game_trigger_event(Game *g, int eventId);         // 觸發特殊事件（B）
 
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
-int  spawn_button_hit(float mx, float my);  // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
+int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
 void audio_init(void);
 void audio_play_hit(void);
 
