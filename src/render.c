@@ -20,7 +20,7 @@ static const char *const ui_texts[] = {
     "工作貓升級", "收入", "敵方", "費用",
     "冰凍貓", "雷擊貓", "擊飛貓", "巨無霸貓", "砲擊貓", "風暴貓",
     "編隊選擇", "上場編隊", "空位", "確定", "重置",
-    "左右滑動或按方向鍵選擇、點擊貓咪加入編隊", "目前", "點擊加入編隊",
+    "點側卡或滑動切換、點中間的貓加入編隊", "目前", "點擊加入編隊",
     "第 格",
 };
 
@@ -444,7 +444,8 @@ static void draw_level_select(void)
 
 // ===== 編隊選擇畫面 =====
 // 上半部：顯示 10 個編隊位置（2 列 × 5 格），點選格子選擇要替換的位置。
-// 下半部：左右滑動（或按方向鍵/箭頭）瀏覽 10 隻貓，點擊貓咪加入編隊。
+// 下半部：輪播——左側卡＝前一隻、中間＝目前選到、右側卡＝後一隻；
+// 點側卡／滑動／方向鍵切換，點中間的貓加入編隊。
 
 #define SQUAD_SLOT_W   120
 #define SQUAD_SLOT_H   80
@@ -452,10 +453,14 @@ static void draw_level_select(void)
 #define SQUAD_ROW1_Y   92
 #define SQUAD_ROW2_Y   192
 
-#define SQUAD_CARD_W   320
-#define SQUAD_CARD_H   190
+#define SQUAD_CARD_W   300   // 中間（目前選到）卡片
+#define SQUAD_CARD_H   200
 #define SQUAD_CARD_X   ((SCREEN_WIDTH - SQUAD_CARD_W) / 2)
-#define SQUAD_CARD_Y   390
+#define SQUAD_CARD_Y   370
+
+#define SQUAD_SIDE_W   200   // 左右兩側（前／後一隻）卡片
+#define SQUAD_SIDE_H   150
+#define SQUAD_SIDE_GAP 30
 
 #define SQUAD_BTN_W    160
 #define SQUAD_BTN_H    50
@@ -496,16 +501,19 @@ static Rectangle squad_reset_rect(void)
     return r;
 }
 
-// 左／右箭頭按鈕的矩形（瀏覽卡兩側）
-static Rectangle squad_left_arrow_rect(void)
+// 左／右側卡矩形（前／後一隻貓；點側卡＝直接切換，與貓戰選角相同）
+static Rectangle squad_side_left_rect(void)
 {
-    Rectangle r = { (float)SQUAD_CARD_X - 80, (float)SQUAD_CARD_Y + 65, 60, 60 };
+    float y = (float)SQUAD_CARD_Y + (SQUAD_CARD_H - SQUAD_SIDE_H) / 2.0f;
+    Rectangle r = { (float)SQUAD_CARD_X - SQUAD_SIDE_GAP - SQUAD_SIDE_W, y,
+                    (float)SQUAD_SIDE_W, (float)SQUAD_SIDE_H };
     return r;
 }
-static Rectangle squad_right_arrow_rect(void)
+static Rectangle squad_side_right_rect(void)
 {
-    Rectangle r = { (float)(SQUAD_CARD_X + SQUAD_CARD_W) + 20,
-                    (float)SQUAD_CARD_Y + 65, 60, 60 };
+    float y = (float)SQUAD_CARD_Y + (SQUAD_CARD_H - SQUAD_SIDE_H) / 2.0f;
+    Rectangle r = { (float)SQUAD_CARD_X + SQUAD_CARD_W + SQUAD_SIDE_GAP, y,
+                    (float)SQUAD_SIDE_W, (float)SQUAD_SIDE_H };
     return r;
 }
 
@@ -533,8 +541,8 @@ int squad_reset_hit(float mx, float my)
 int squad_arrow_hit(float mx, float my)
 {
     Vector2 p = { mx, my };
-    if (CheckCollisionPointRec(p, squad_left_arrow_rect()))  return -1;
-    if (CheckCollisionPointRec(p, squad_right_arrow_rect())) return +1;
+    if (CheckCollisionPointRec(p, squad_side_left_rect()))  return -1;
+    if (CheckCollisionPointRec(p, squad_side_right_rect())) return +1;
     return 0;
 }
 
@@ -580,20 +588,71 @@ static void draw_squad_slot(const Game *g, int i)
     }
 }
 
-// 繪製下半部的瀏覽卡（目前選到的貓 + 左右箭頭）
+// 繪製一側的卡片（前／後一隻貓：較小、較暗；越界則畫空卡）
+// dir: -1＝左側（箭頭朝左）、+1＝右側（箭頭朝右）
+static void draw_squad_side_card(Rectangle r, int catIndex, int dir)
+{
+    bool valid = (catIndex >= 0 && catIndex < game_num_cats());
+    bool hover = valid && CheckCollisionPointRec(GetMousePosition(), r);
+
+    // 背景與邊框（有效卡片較亮、懸停提亮）
+    DrawRectangleRec(r, valid ? (Color){ 40, 40, 60, hover ? 255 : 210 }
+                              : (Color){ 35, 35, 45, 160 });
+    Color border = valid ? (hover ? WHITE : unit_color(game_cat_type(catIndex)))
+                         : (Color){ 70, 70, 80, 255 };
+    DrawRectangleLinesEx(r, hover ? 3 : 2, border);
+
+    if (valid)
+    {
+        UnitType type = game_cat_type(catIndex);
+
+        // 圖示
+        int iconSize = 44;
+        Rectangle icon = { r.x + (r.width - iconSize) / 2.0f, r.y + 12,
+                           (float)iconSize, (float)iconSize };
+        DrawRectangleRec(icon, unit_color(type));
+        DrawRectangleLinesEx(icon, 2, DARKGRAY);
+
+        // 名稱與費用
+        int nw = measure_text(unit_name(type), 16);
+        draw_text(unit_name(type), (int)(r.x + (r.width - nw) / 2.0f),
+                  (int)(r.y + 64), 16, RAYWHITE);
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%d", unit_cost(type));
+        int cw = measure_text(buf, 14);
+        draw_text(buf, (int)(r.x + (r.width - cw) / 2.0f), (int)(r.y + 88), 14, GOLD);
+    }
+
+    // 箭頭三角形（疊在卡片下方中央，提示可切換）
+    float cy = r.y + r.height - 20;
+    float cx = r.x + r.width / 2.0f;
+    Color ac = hover ? WHITE : LIGHTGRAY;
+    if (dir < 0)
+        DrawTriangle((Vector2){ cx + 10, cy - 10 }, (Vector2){ cx + 10, cy + 10 },
+                     (Vector2){ cx - 10, cy }, ac);
+    else
+        DrawTriangle((Vector2){ cx - 10, cy - 10 }, (Vector2){ cx - 10, cy + 10 },
+                     (Vector2){ cx + 10, cy }, ac);
+}
+
+// 繪製下半部的輪播：左＝前一隻、中＝目前選到（最大）、右＝後一隻
 static void draw_squad_browse(const Game *g)
 {
     UnitType type = game_cat_type(g->squadBrowse);
     Rectangle r = squad_browse_rect();
     bool hover = CheckCollisionPointRec(GetMousePosition(), r);
 
-    // 卡片背景與邊框（貓咪代表色）
+    // 左右側卡（前／後一隻）
+    draw_squad_side_card(squad_side_left_rect(),  g->squadBrowse - 1, -1);
+    draw_squad_side_card(squad_side_right_rect(), g->squadBrowse + 1, +1);
+
+    // 中間卡片（目前選到的貓，最大）
     DrawRectangleRec(r, (Color){ 40, 40, 60, 255 });
     DrawRectangleLinesEx(r, hover ? 4 : 3, unit_color(type));
 
     // 大圖示（置中上方）
-    int iconSize = 60;
-    Rectangle icon = { r.x + (r.width - iconSize) / 2.0f, r.y + 16,
+    int iconSize = 64;
+    Rectangle icon = { r.x + (r.width - iconSize) / 2.0f, r.y + 14,
                        (float)iconSize, (float)iconSize };
     DrawRectangleRec(icon, unit_color(type));
     DrawRectangleLinesEx(icon, 3, DARKGRAY);
@@ -601,32 +660,19 @@ static void draw_squad_browse(const Game *g)
     // 名稱、費用、提示
     int nw = measure_text(unit_name(type), 28);
     draw_text(unit_name(type), (int)(r.x + (r.width - nw) / 2.0f),
-              (int)(r.y + 88), 28, RAYWHITE);
+              (int)(r.y + 90), 28, RAYWHITE);
     char buf[32];
     snprintf(buf, sizeof(buf), "費用 %d", unit_cost(type));
     int cw = measure_text(buf, 18);
-    draw_text(buf, (int)(r.x + (r.width - cw) / 2.0f), (int)(r.y + 126), 18, GOLD);
+    draw_text(buf, (int)(r.x + (r.width - cw) / 2.0f), (int)(r.y + 128), 18, GOLD);
     int hw = measure_text("點擊加入編隊", 14);
     draw_text("點擊加入編隊", (int)(r.x + (r.width - hw) / 2.0f),
-              (int)(r.y + 158), 14, LIGHTGRAY);
+              (int)(r.y + 162), 14, LIGHTGRAY);
 
     // 目前瀏覽位置（卡片上方）
     snprintf(buf, sizeof(buf), "目前 %d / %d", g->squadBrowse + 1, game_num_cats());
     int bw = measure_text(buf, 16);
     draw_text(buf, (SCREEN_WIDTH - bw) / 2, SQUAD_CARD_Y - 26, 16, LIGHTGRAY);
-
-    // 左右箭頭（三角形）
-    Vector2 mouse = GetMousePosition();
-    Rectangle la = squad_left_arrow_rect();
-    Rectangle ra = squad_right_arrow_rect();
-    Color laColor = CheckCollisionPointRec(mouse, la) ? WHITE : LIGHTGRAY;
-    Color raColor = CheckCollisionPointRec(mouse, ra) ? WHITE : LIGHTGRAY;
-    float lcy = la.y + la.height / 2.0f;
-    float rcy = ra.y + ra.height / 2.0f;
-    DrawTriangle((Vector2){ la.x + 40, lcy - 16 }, (Vector2){ la.x + 40, lcy + 16 },
-                 (Vector2){ la.x + 16, lcy }, laColor);
-    DrawTriangle((Vector2){ ra.x + 20, rcy - 16 }, (Vector2){ ra.x + 20, rcy + 16 },
-                 (Vector2){ ra.x + 44, rcy }, raColor);
 }
 
 // 繪製「確定」／「重置」按鈕
@@ -660,7 +706,7 @@ static void draw_squad_select(const Game *g)
     draw_squad_browse(g);
 
     // 提示文字
-    const char *hint = "左右滑動或按方向鍵選擇、點擊貓咪加入編隊";
+    const char *hint = "點側卡或滑動切換、點中間的貓加入編隊";
     int hw = measure_text(hint, 18);
     draw_text(hint, (SCREEN_WIDTH - hw) / 2, 612, 18, GRAY);
 
