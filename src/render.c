@@ -17,11 +17,12 @@ static bool fontLoaded = false;
 // 注意：新增任何中文 UI 字串都必須加進這裡，否則字型 atlas 缺字會顯示 ?。
 static const char *const ui_texts[] = {
     "存活單位", "工人貓", "基本貓", "坦克貓", "遠程貓", "補血貓", "錢不夠！",
+    "戰鬥貓", "冰凍貓", "雷擊貓", "擊飛貓", "巨無霸貓", "砲擊貓", "風暴貓", "連擊貓",
     "勝利！按 R 重新開始", "失敗... 按 R 重新開始",
     // 主選單
     "貓咪大戰爭", "選擇角色", "開始遊戲", "挑好貓咪、選個關卡，出發！",
     // 角色選擇畫面
-    "角色選擇", "最多選 3 隻出擊貓咪", "已選", "完成", "Esc 返回", "點擊卡片選／取消", "費用",
+    "角色選擇", "最多選 10 隻出擊貓咪", "已選", "完成", "Esc 返回", "點擊卡片選／取消", "費用",
     // 關卡（難度）選擇畫面
     "關卡選擇", "用左右箭頭切換關卡", "上一頁",
     "簡單", "普通", "困難", "極限", "噩夢",
@@ -80,10 +81,6 @@ static void init_font(void)
     for (unsigned t = 0; t < sizeof(ui_texts) / sizeof(ui_texts[0]); t++)
         collect_cps(ui_texts[t], cps, &n);
 
-    // 關卡說明文字（定義在 game.c）也要收集，否則中文字會缺字
-    for (int lv = 0; lv < game_num_levels(); lv++)
-        collect_cps(game_level_desc(lv), cps, &n);
-
     const char *paths[] = {
         "assets/font.ttf",                     // 自帶字型（優先）
         "C:/Windows/Fonts/NotoSansTC-VF.ttf",  // Noto Sans TC（繁中）
@@ -123,6 +120,14 @@ static Color unit_color(UnitType type)
         case UNIT_CAT_TANK:   return (Color){ 180, 120,  60, 255 }; // 深橘
         case UNIT_CAT_RANGED: return (Color){ 250, 230, 180, 255 }; // 奶白
         case UNIT_CAT_HEALER: return (Color){ 140, 225, 150, 255 }; // 補血綠
+        case UNIT_CAT_BATTLE: return (Color){ 220,  80,  80, 255 }; // 紅色
+        case UNIT_CAT_SLOW:   return (Color){ 150, 200, 255, 255 }; // 冰藍
+        case UNIT_CAT_FREEZE: return (Color){ 180, 120, 255, 255 }; // 雷紫
+        case UNIT_CAT_KNOCK:  return (Color){ 255, 160,  60, 255 }; // 橘紅
+        case UNIT_CAT_HEAVY:  return (Color){  90, 160,  90, 255 }; // 深綠
+        case UNIT_CAT_AOE:    return (Color){  60,  90, 180, 255 }; // 深藍
+        case UNIT_CAT_WIND:   return (Color){ 120, 220, 200, 255 }; // 青綠
+        case UNIT_CAT_DOUBLE: return (Color){ 255, 210,  80, 255 }; // 金黃
         case UNIT_ENEMY:      return (Color){ 120, 120, 140, 255 }; // 灰紫
         case UNIT_ENEMY_STRONG: return (Color){ 140,  40,  60, 255 }; // 深紅（強敵）
     }
@@ -305,6 +310,14 @@ static const char* unit_name(UnitType type)
         case UNIT_CAT_TANK:   return "坦克貓";
         case UNIT_CAT_RANGED: return "遠程貓";
         case UNIT_CAT_HEALER: return "補血貓";
+        case UNIT_CAT_BATTLE: return "戰鬥貓";
+        case UNIT_CAT_SLOW:   return "冰凍貓";
+        case UNIT_CAT_FREEZE: return "雷擊貓";
+        case UNIT_CAT_KNOCK:  return "擊飛貓";
+        case UNIT_CAT_HEAVY:  return "巨無霸貓";
+        case UNIT_CAT_AOE:    return "砲擊貓";
+        case UNIT_CAT_WIND:   return "風暴貓";
+        case UNIT_CAT_DOUBLE: return "連擊貓";
         default: return "?";
     }
 }
@@ -372,19 +385,11 @@ static void draw_spawn_buttons(const Game *g)
         draw_text(unit_name(ut), (int)(r.x + 64), (int)(r.y + 12), 20,
                   enabled ? RAYWHITE : GRAY);
 
-            // 費用（名稱下方；買不起顯示紅色）
-            char buf[32];
-            snprintf(buf, sizeof(buf), "%d", cost);
-            Color costColor = affordable ? GOLD : (Color){ 220, 90, 90, 255 };
-            draw_text(buf, (int)(r.x + 46), (int)(r.y + 32), 14, costColor);
-        }
-        else
-        {
-            // 空位：置中的灰色「空位」
-            int tw = measure_text("空位", 16);
-            draw_text("空位", (int)(r.x + (r.width - tw) / 2.0f),
-                      (int)(r.y + (BUTTON_H - 16) / 2.0f), 16, GRAY);
-        }
+        // 費用（名稱下方；買不起顯示紅色）
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%d", cost);
+        Color costColor = affordable ? GOLD : (Color){ 220, 90, 90, 255 };
+        draw_text(buf, (int)(r.x + 46), (int)(r.y + 32), 14, costColor);
     }
 
     // 「錢不夠！」提示：出擊被拒絕後短暫顯示在按鈕列上方置中
@@ -428,21 +433,26 @@ static Rectangle main_button_rect(int i)
 
 // ===== 角色選擇畫面 =====
 
-#define CAT_CARD_W 260
-#define CAT_CARD_H 150
-#define CAT_CARD_GAP 24
-#define CAT_CARD_Y 250.0f
+#define CAT_CARD_W 200
+#define CAT_CARD_H 120
+#define CAT_CARD_GAP 16
+#define CAT_CARD_GAP_Y 14
+#define CAT_CARD_COLS 4
+#define CAT_CARD_Y 140.0f
 #define DONE_BTN_W 300
-#define DONE_BTN_H 76
-#define DONE_BTN_Y 540.0f
+#define DONE_BTN_H 64
+#define DONE_BTN_Y 550.0f
 
-// 第 i 張貓咪卡片矩形（水平置中排列）
+// 第 i 張貓咪卡片矩形（4 欄 × 3 列，水平置中排列）
 static Rectangle cat_card_rect(int i)
 {
-    float totalW = NUM_PLAYER_CATS * CAT_CARD_W + (NUM_PLAYER_CATS - 1) * CAT_CARD_GAP;
+    int col = i % CAT_CARD_COLS;
+    int row = i / CAT_CARD_COLS;
+    float totalW = CAT_CARD_COLS * CAT_CARD_W + (CAT_CARD_COLS - 1) * CAT_CARD_GAP;
     float startX = (SCREEN_WIDTH - totalW) / 2.0f;
-    float x = startX + i * (CAT_CARD_W + CAT_CARD_GAP);
-    Rectangle r = { x, (float)CAT_CARD_Y, (float)CAT_CARD_W, (float)CAT_CARD_H };
+    float x = startX + col * (CAT_CARD_W + CAT_CARD_GAP);
+    float y = (float)CAT_CARD_Y + row * (CAT_CARD_H + CAT_CARD_GAP_Y);
+    Rectangle r = { x, y, (float)CAT_CARD_W, (float)CAT_CARD_H };
     return r;
 }
 
@@ -569,20 +579,20 @@ static void draw_menu(const Game *g)
     }
 }
 
-// 繪製角色選擇畫面（挑最多 3 隻貓 + 完成按鈕）
+// 繪製角色選擇畫面（挑最多 10 隻貓 + 完成按鈕）
 static void draw_cat_select(const Game *g)
 {
     Vector2 mouse = GetMousePosition();
 
     // 標題
     const char *title = "角色選擇";
-    int tw = measure_text(title, 48);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 60, 48, (Color){ 60, 60, 90, 255 });
+    int tw = measure_text(title, 44);
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 44, (Color){ 60, 60, 90, 255 });
 
     // 說明 + 目前選取數量
-    const char *label = "最多選 3 隻出擊貓咪";
-    int lw = measure_text(label, 24);
-    draw_text(label, (SCREEN_WIDTH - lw) / 2, 148, 24, (Color){ 110, 110, 140, 255 });
+    const char *label = "最多選 10 隻出擊貓咪";
+    int lw = measure_text(label, 22);
+    draw_text(label, (SCREEN_WIDTH - lw) / 2, 96, 22, (Color){ 110, 110, 140, 255 });
 
     int picked = 0;
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
@@ -590,11 +600,11 @@ static void draw_cat_select(const Game *g)
 
     char countBuf[32];
     snprintf(countBuf, sizeof(countBuf), "已選 %d / %d", picked, NUM_SPAWN_BUTTONS);
-    int cw = measure_text(countBuf, 26);
+    int cw = measure_text(countBuf, 24);
     Color countColor = (picked >= NUM_SPAWN_BUTTONS)
                      ? (Color){ 220, 140, 60, 255 }   // 已滿：橘
                      : (Color){ 90, 160, 230, 255 };  // 未滿：藍
-    draw_text(countBuf, (SCREEN_WIDTH - cw) / 2, 188, 26, countColor);
+    draw_text(countBuf, (SCREEN_WIDTH - cw) / 2, 118, 24, countColor);
 
     // 貓咪卡片
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
@@ -613,42 +623,42 @@ static void draw_cat_select(const Game *g)
         DrawRectangleLinesEx(r, 3, border);
 
         // 色塊圖示（上方置中）
-        int sw = 64;
-        Rectangle swatch = { r.x + (CAT_CARD_W - sw) / 2.0f, r.y + 18, (float)sw, (float)sw };
+        int sw = 44;
+        Rectangle swatch = { r.x + (CAT_CARD_W - sw) / 2.0f, r.y + 12, (float)sw, (float)sw };
         DrawRectangleRec(swatch, unit_color(ct));
         DrawRectangleLinesEx(swatch, 2, DARKGRAY);
 
         // 名稱
         const char *name = unit_name(ct);
-        int nw = measure_text(name, 28);
-        draw_text(name, (int)(r.x + CAT_CARD_W / 2 - nw / 2), (int)(r.y + 92), 28, RAYWHITE);
+        int nw = measure_text(name, 24);
+        draw_text(name, (int)(r.x + CAT_CARD_W / 2 - nw / 2), (int)(r.y + 62), 24, RAYWHITE);
 
         // 費用 或 已選
         if (isPicked)
         {
             const char *p = "已選";
-            int pw = measure_text(p, 22);
-            draw_text(p, (int)(r.x + CAT_CARD_W / 2 - pw / 2), (int)(r.y + 124), 22,
+            int pw = measure_text(p, 20);
+            draw_text(p, (int)(r.x + CAT_CARD_W / 2 - pw / 2), (int)(r.y + 92), 20,
                       (Color){ 120, 220, 140, 255 });
         }
         else
         {
             char buf[24];
             snprintf(buf, sizeof(buf), "費用 %d", unit_cost(ct));
-            int bw = measure_text(buf, 20);
-            draw_text(buf, (int)(r.x + CAT_CARD_W / 2 - bw / 2), (int)(r.y + 124), 20, GOLD);
+            int bw = measure_text(buf, 18);
+            draw_text(buf, (int)(r.x + CAT_CARD_W / 2 - bw / 2), (int)(r.y + 94), 18, GOLD);
         }
     }
 
     // 完成按鈕（回主選單）
     Rectangle dr = done_button_rect();
     bool doneHover = CheckCollisionPointRec(mouse, dr);
-    draw_hover_button(dr, "完成", 30, (Color){ 120, 200, 140, 255 }, doneHover);
+    draw_hover_button(dr, "完成", 28, (Color){ 120, 200, 140, 255 }, doneHover);
 
     // 提示
     const char *hint = "Esc 返回";
     int hw = measure_text(hint, 18);
-    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 664, 18, (Color){ 130, 130, 160, 255 });
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 648, 18, (Color){ 130, 130, 160, 255 });
 }
 
 // 繪製關卡（難度）選擇畫面：中央大卡片 + 左右箭頭切換 + 開始／上一頁按鈕
@@ -866,9 +876,8 @@ void game_render(const Game *g)
     int mw = measure_text(buf, 24);
     draw_text(buf, SCREEN_WIDTH - mw - 20, 10, 24, GOLD);
 
-    // 下方出擊按鈕（選擇角色）與左下角工作貓升級按鈕
+    // 下方出擊按鈕（選擇角色）
     draw_spawn_buttons(g);
-    draw_worker_button(g);
 
     // 特殊事件橫幅（B）：觸發後顯示 3 秒
     if (g->eventBannerTime > 0.0f && g->activeEvent >= 0)

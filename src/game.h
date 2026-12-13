@@ -27,25 +27,36 @@
 #define UNIT_SPACING 26.0f
 // 敵方單位數量上限（保留槽位給玩家，避免敵方佔滿 MAX_UNITS）
 #define MAX_ENEMY_UNITS 30
-// 玩家可選擇的貓咪種類數（基本/坦克/遠程/補血），一次最多上場 NUM_SPAWN_BUTTONS 隻
-#define NUM_PLAYER_CATS 4
+// 玩家可選擇的貓咪種類數（見 UnitType），一次最多上場 NUM_SPAWN_BUTTONS 隻
+#define NUM_PLAYER_CATS 12
 
 // ===== 枚舉 =====
 typedef enum {
     STATE_MENU,        // 主選單（標題 + 大按鈕）
-    STATE_CAT_SELECT,  // 角色選擇畫面（挑最多 3 隻出擊貓）
+    STATE_CAT_SELECT,  // 角色選擇畫面（挑最多 NUM_SPAWN_BUTTONS 隻出擊貓）
     STATE_DIFFICULTY,  // 關卡（難度）選擇畫面
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
 } GameState;
 
+// 注意：玩家貓咪必須從 0 起連續排列（catPicked[] 以列舉值為索引、
+// game_apply_loadout 會把索引直接轉回 UnitType），敵方類型放在最後。
 typedef enum {
     UNIT_CAT_BASIC,   // 基本貓：便宜、均衡
     UNIT_CAT_TANK,    // 坦克貓：較貴、血厚慢速
     UNIT_CAT_RANGED,  // 遠程貓：遠距離攻擊
     UNIT_CAT_HEALER,  // 補血貓：不攻擊、治療範圍內友軍
-    UNIT_ENEMY        // 敵方單位
+    UNIT_CAT_BATTLE,  // 戰鬥貓：近戰攻擊高
+    UNIT_CAT_SLOW,    // 冰凍貓：命中 50% 機率緩速（速度變 1，持續 3 秒）
+    UNIT_CAT_FREEZE,  // 雷擊貓：命中 30% 機率停止動作（持續 2 秒）
+    UNIT_CAT_KNOCK,   // 擊飛貓：命中 40% 機率把敵人擊飛 100 距離
+    UNIT_CAT_HEAVY,   // 巨無霸貓：血厚攻擊高，但很慢
+    UNIT_CAT_AOE,     // 砲擊貓：範圍攻擊（一次打範圍內所有敵人）
+    UNIT_CAT_WIND,    // 風暴貓：遠距離範圍攻擊
+    UNIT_CAT_DOUBLE,  // 連擊貓：攻擊後 0.15 秒再 hit 一次（共兩段）
+    UNIT_ENEMY,       // 敵方單位（基礎值，實際由 tier 覆蓋）
+    UNIT_ENEMY_STRONG // 強敵：血厚、攻高、稍慢（精英事件出現）
 } UnitType;
 
 // ===== 單位行為（C：行為多樣化）=====
@@ -100,6 +111,7 @@ typedef struct {
     float cooldownTimer;   // 攻擊冷卻計時器
     int direction;         // 移動方向：1=向右, -1=向左（我方往左、敵方往右）
     int cost;              // 出擊費用（工人貓）
+    int money;             // 被擊殺時給予對手的金錢（敵方units用）
     int tier;              // 敵人強度分級（僅敵方使用；貓咪為 0）
     UnitBehavior behavior; // 行為（戰鬥/補血/突進）
     int healPower;         // 補血量（僅補血單位使用）
@@ -156,7 +168,7 @@ typedef struct {
 
     // --- 出擊貓咪選擇（B：首頁挑三隻）---
     bool     catPicked[NUM_PLAYER_CATS]; // 選單中每種貓是否被選（持久化）
-    UnitType loadout[NUM_SPAWN_BUTTONS]; // 本場上場的貓咪（最多 3 隻）
+    UnitType loadout[NUM_SPAWN_BUTTONS]; // 本場上場的貓咪（最多 NUM_SPAWN_BUTTONS 隻）
     int      loadoutCount;                // loadout 中實際數量
 
     // --- 特殊波次／事件（B）---
@@ -180,7 +192,7 @@ void game_init(Game *g, Difficulty diff);
 void game_update(Game *g, float dt);
 void game_spawnUnit(Game *g, UnitType type, int side); // side: 1=玩家, -1=敵方
 void game_spawnEnemy(Game *g, EnemyTier tier);         // 依強度分級生成敵方單位
-void game_spawnEnemyBehavior(Game *g, EnemyTier tier, UnitBehavior beh); // 指定行為的敵方單位
+void game_spawnEnemyBehavior(Game *g, UnitType type, EnemyTier tier, UnitBehavior beh); // 指定類型/行為的敵方單位
 void game_apply_loadout(Game *g);                      // 由 catPicked 建立本場 loadout
 void game_trigger_event(Game *g, int eventId);         // 觸發特殊事件（B）
 
@@ -189,7 +201,7 @@ void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
 // 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
 int  menu_main_hit(float mx, float my);
-// 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0~3，無則 -1
+// 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int  menu_cat_hit(float mx, float my);
 // 角色選擇畫面：點到「完成」按鈕？回傳 0=是, -1=否
 int  menu_done_hit(float mx, float my);

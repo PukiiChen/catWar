@@ -8,7 +8,7 @@
 
 // 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
 int menu_main_hit(float mx, float my);
-// 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0~3，無則 -1
+// 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int menu_cat_hit(float mx, float my);
 // 角色選擇畫面：點到「完成」按鈕？0=是, -1=否
 int menu_done_hit(float mx, float my);
@@ -72,7 +72,7 @@ int main(void)
         }
         else if (game.state == STATE_CAT_SELECT)
         {
-            // 角色選擇：點卡片切換選取（最多 3 隻）；按「完成」或 Esc 回主選單
+            // 角色選擇：點卡片切換選取（最多 NUM_SPAWN_BUTTONS 隻）；按「完成」或 Esc 回主選單
             if (IsKeyPressed(KEY_ESCAPE))
                 game.state = STATE_MENU;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
@@ -130,8 +130,6 @@ int main(void)
                 int type = spawn_button_hit(GetMouseX(), GetMouseY(), &game);
                 if (type >= 0)
                     game_spawnUnit(&game, (UnitType)type, 1);
-                else if (worker_button_hit(GetMouseX(), GetMouseY()) >= 0)
-                    game_upgrade_worker(&game); // 左下角：升級工作貓
             }
             // 鍵盤快捷鍵 [1][2][3]：對應目前 loadout 的前三隻
             if (IsKeyPressed(KEY_ONE)   && game.loadoutCount > 0) game_spawnUnit(&game, game.loadout[0], 1);

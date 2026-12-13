@@ -19,7 +19,7 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->maxHp = 80;   u->attack = 8;  u->speed = 50.0f;
             u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75; u->money = 0;
             break;
-        case UNIT_CAT_Battle:  // 戰鬥貓：近距離輸出
+        case UNIT_CAT_BATTLE:  // 戰鬥貓：近距離輸出
             u->maxHp = 200;   u->attack = 12;  u->speed = 70.0f;
             u->range = 60.0f; u->cooldown = 0.8f; u->cost = 200; u->money = 0;
             break;
@@ -118,6 +118,13 @@ void unit_init(Unit *u, UnitType type, int direction, float x, float y)
     u->healPower = 0;
     // 依類型預設行為：補血貓為補血，其餘為戰鬥（敵方行為另行指派）
     u->behavior = (type == UNIT_CAT_HEALER) ? BEHAVIOR_HEALER : BEHAVIOR_FIGHTER;
+    // 特殊效果預設為「無」，再由 unit_set_stats 依類型覆寫
+    u->slowChance = 0.0f;    u->slowDuration = 0.0f;
+    u->freezeChance = 0.0f;  u->freezeDuration = 0.0f;
+    u->knockChance = 0.0f;   u->isAoe = false;
+    u->hit2Delay = 0.0f;     u->hit2Timer = 0.0f; u->hit2Target = -1;
+    u->slowTimer = 0.0f;     u->freezeTimer = 0.0f;
+    u->knockTimer = 0.0f;    u->knockStartX = x; u->knockDist = 0.0f;
     unit_set_stats(u, type);
     u->hp = u->maxHp;
 }

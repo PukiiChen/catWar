@@ -11,6 +11,21 @@
 #define GRACE_TIME         2.0f   // 開場緩衝：前 2 秒不出怪，讓玩家準備
 #define HEALER_HOLD_DIST  70.0f   // 補血單位與前線友軍保持的後方距離
 #define HEALER_STOP_EPS    8.0f   // 補血單位接近期望位置時的停止閾值
+#define KNOCK_DURATION     0.8f   // 擊飛飛行總時間（秒）
+#define KNOCKBACK_DIST   100.0f   // 擊飛水平距離
+#define KNOCK_ANGLE_DEG   15.0f   // 擊飛拋射角度（離地仰角）
+
+// 陣營判斷：敵方類型（基礎 + 強敵）視為同一陣營
+static bool is_enemy_type(UnitType t)
+{
+    return t == UNIT_ENEMY || t == UNIT_ENEMY_STRONG;
+}
+
+// 同陣營：兩者皆為敵方，或皆為我方
+static bool same_faction(UnitType a, UnitType b)
+{
+    return is_enemy_type(a) == is_enemy_type(b);
+}
 
 // 初始化遊戲狀態（依指定難度）
 void game_init(Game *g, Difficulty diff)
@@ -59,7 +74,7 @@ void game_apply_loadout(Game *g)
         g->loadout[0] = UNIT_CAT_BASIC;
         g->loadout[1] = UNIT_CAT_TANK;
         g->loadout[2] = UNIT_CAT_RANGED;
-        g->loadoutCount = NUM_SPAWN_BUTTONS;
+        g->loadoutCount = 3;
     }
 }
 
@@ -68,11 +83,11 @@ void game_spawnEnemy(Game *g, EnemyTier tier)
 {
     // C：依難度機率指派行為（戰鬥/補血/突進）
     UnitBehavior beh = difficulty_assign_behavior(g->difficulty);
-    game_spawnEnemyBehavior(g, tier, beh);
+    game_spawnEnemyBehavior(g, UNIT_ENEMY, tier, beh);
 }
 
-// 生成指定行為的敵方單位（供事件與自動出怪使用）
-void game_spawnEnemyBehavior(Game *g, EnemyTier tier, UnitBehavior beh)
+// 生成指定類型/強度/行為的敵方單位（供事件與自動出怪使用）
+void game_spawnEnemyBehavior(Game *g, UnitType type, EnemyTier tier, UnitBehavior beh)
 {
     if (g->state != STATE_PLAYING) return;
 
@@ -86,22 +101,30 @@ void game_spawnEnemyBehavior(Game *g, EnemyTier tier, UnitBehavior beh)
 
     Unit *u = &g->units[slot];
     float x = g->enemyBase.x + 60.0f;  // 敵方基地在左側，往前(右)生成
-    unit_init(u, UNIT_ENEMY, 1, x, GROUND_Y);  // 往右移動
+    unit_init(u, type, 1, x, GROUND_Y);  // 往右移動
 
-    // 套用強度分級基礎屬性（character 分支可細化）
-    unit_apply_enemy_tier(u, tier);
+    // 只有基礎敵人才套用強度分級與難度倍率；
+    // UNIT_ENEMY_STRONG 自帶固定數值（血厚、攻高），不另行縮放
+    if (type == UNIT_ENEMY)
+    {
+        // 套用強度分級基礎屬性
+        unit_apply_enemy_tier(u, tier);
 
-    // 套用難度倍率
-    const DifficultyConfig *cfg = difficulty_config(g->difficulty);
-    u->maxHp  = (int)(u->maxHp * cfg->enemyHpMul);
-    u->attack = (int)(u->attack * cfg->enemyAtkMul);
-    u->speed *= cfg->enemySpeedMul;
+        // 套用難度倍率
+        const DifficultyConfig *cfg = difficulty_config(g->difficulty);
+        u->maxHp  = (int)(u->maxHp * cfg->enemyHpMul);
+        u->attack = (int)(u->attack * cfg->enemyAtkMul);
+        u->speed *= cfg->enemySpeedMul;
+    }
 
     // 套用行為（C：補血/突進修正）
     unit_apply_behavior(u, beh);
-    // 補血貓的補量隨強度與難度提升
-    if (beh == BEHAVIOR_HEALER)
+    // 補血貓的補量隨強度與難度提升（僅基礎敵人的補血單位）
+    if (beh == BEHAVIOR_HEALER && type == UNIT_ENEMY)
+    {
+        const DifficultyConfig *cfg = difficulty_config(g->difficulty);
         u->healPower = (int)((10.0f + tier * 6.0f) * cfg->enemyHpMul);
+    }
 
     u->hp = u->maxHp;
 }
@@ -129,11 +152,9 @@ void game_trigger_event(Game *g, int eventId)
         }
         case EVENT_ELITE:
         {
-            // 精英來襲：生成一隻高強度敵人（至少「強」級，隨難度提升）
-            const DifficultyConfig *cfg = difficulty_config(g->difficulty);
-            int t = cfg->maxTier;
-            if (t < 2) t = 2; // 至少「普通」級，讓事件有意義
-            game_spawnEnemy(g, (EnemyTier)t);
+            // 精英來襲：生成一隻強敵（UNIT_ENEMY_STRONG 固定數值，不受難度縮放）
+            UnitBehavior beh = difficulty_assign_behavior(g->difficulty);
+            game_spawnEnemyBehavior(g, UNIT_ENEMY_STRONG, ENEMY_TIER_2, beh);
             break;
         }
         case EVENT_HEAL_WAVE:
@@ -141,7 +162,7 @@ void game_trigger_event(Game *g, int eventId)
             // 補血增援：生成補血貓掩護敵方
             int n = 2 + rand() % 2;
             for (int i = 0; i < n; i++)
-                game_spawnEnemyBehavior(g, ENEMY_TIER_2, BEHAVIOR_HEALER);
+                game_spawnEnemyBehavior(g, UNIT_ENEMY, ENEMY_TIER_2, BEHAVIOR_HEALER);
             break;
         }
     }
@@ -206,11 +227,108 @@ static float nearest_friendly_ahead(const Game *g, const Unit *u)
     return best;
 }
 
+// 攻擊命中一個目標：扣血、套用特殊效果（緩速/停止/擊飛）、處理擊殺與金錢。
+// 單體攻擊與範圍攻擊都會呼叫這個函式。
+// 我方基地在右、往左打（direction -1）；敵方基地在左、往右打。
+static void hit_unit(Game *g, Unit *attacker, Unit *target)
+{
+    target->hp -= attacker->attack;
+
+    // 特殊效果：依攻擊者的機率判定（rand() 取 0～999，換算成千分比）
+    if (attacker->slowChance > 0.0f &&
+        rand() % 1000 < (int)(attacker->slowChance * 1000.0f))
+        target->slowTimer = attacker->slowDuration;
+    if (attacker->freezeChance > 0.0f &&
+        rand() % 1000 < (int)(attacker->freezeChance * 1000.0f))
+        target->freezeTimer = attacker->freezeDuration;
+    if (attacker->knockChance > 0.0f &&
+        rand() % 1000 < (int)(attacker->knockChance * 1000.0f))
+    {
+        // 擊飛：沿攻擊方向朝上 15 度拋出，0.8 秒內飛到落點
+        // （main 幾何為鏡像：玩家基地在右、敵方基地在左，落點限制在兩基地附近）
+        float nx = target->x + attacker->direction * KNOCKBACK_DIST;
+        if (nx < BASE_X_ENEMY - 40.0f) nx = BASE_X_ENEMY - 40.0f;
+        if (nx > BASE_X_PLAYER + 40.0f) nx = BASE_X_PLAYER + 40.0f;
+        target->knockTimer  = KNOCK_DURATION;
+        target->knockStartX = target->x;
+        target->knockDist   = nx - target->x;  // 帶正負號的實際距離
+    }
+
+    // 處理擊殺
+    if (target->hp <= 0.0f)
+    {
+        target->alive = false;
+        // 玩家方單位擊殺敵方單位：獲得目標身上的金錢（main 玩家單位 direction 為 -1）
+        if (attacker->direction == -1)
+        {
+            g->money += target->money;
+            if (g->money > g->maxMoney) g->money = g->maxMoney;
+        }
+    }
+}
+
 // 更新單一單位：依行為（戰鬥/補血/突進）尋找目標、攻擊、治療或移動
 static void update_unit(Game *g, Unit *u, float dt)
 {
     // 以「單位類型」判斷陣營（不依賴 direction 正負，對調後仍正確）
-    bool isPlayer = (u->type != UNIT_ENEMY);
+    bool isPlayer = !is_enemy_type(u->type);
+
+    // --- 擊飛中：沿拋物線飛行（朝上 15 度），期間無法攻擊、也不參與一般行動 ---
+    if (u->knockTimer > 0.0f)
+    {
+        u->knockTimer -= dt;
+        u->isAttacking = false;
+        if (u->knockTimer <= 0.0f)
+        {
+            // 落地：回到地面、停在落點上
+            u->x = u->knockStartX + u->knockDist;
+            u->y = GROUND_Y;
+            u->knockTimer = 0.0f;
+            return;
+        }
+        float t = KNOCK_DURATION - u->knockTimer; // 已飛行的時間（0～0.8 秒）
+        // 水平速度＝距離÷時間；垂直初速＝水平速度×tan(15°)（朝上）
+        float vx  = u->knockDist / KNOCK_DURATION;
+        float vy0 = fabsf(vx) * tanf(KNOCK_ANGLE_DEG * 3.14159265f / 180.0f);
+        u->x = u->knockStartX + vx * t;
+        // 高度＝vy0×t－½×重力×t²（重力調整為 0.8 秒後恰好回到原高度）
+        u->y = GROUND_Y - (vy0 * t - vy0 / KNOCK_DURATION * t * t);
+        return; // 擊飛期間：無法攻擊、不會被一般移動邏輯影響
+    }
+
+    // 特殊效果計時遞減
+    if (u->slowTimer > 0.0f)   u->slowTimer -= dt;
+    if (u->freezeTimer > 0.0f) u->freezeTimer -= dt;
+
+    // 2 段攻擊：第二段計時，時間到就打出第二下
+    if (u->hit2Timer > 0.0f)
+    {
+        u->hit2Timer -= dt;
+        if (u->hit2Timer <= 0.0f)
+        {
+            u->hit2Timer = 0.0f;
+            if (u->hit2Target >= 0)
+            {
+                // 第二段打單位：目標若已死亡、是友軍、或被擊飛中，就跳過
+                Unit *t2 = &g->units[u->hit2Target];
+                if (t2->alive && !same_faction(t2->type, u->type) &&
+                    t2->knockTimer <= 0.0f)
+                    hit_unit(g, u, t2);
+            }
+            else
+            {
+                // 第二段打基地
+                Base *b = isPlayer ? &g->enemyBase : &g->playerBase;
+                b->hp -= u->attack;
+                if (isPlayer)
+                {
+                    g->money += (int)(u->attack * BASE_DAMAGE_MONEY);
+                    if (g->money > g->maxMoney) g->money = g->maxMoney;
+                }
+            }
+            audio_play_hit();
+        }
+    }
 
     // 冷卻計時（先扣，供所有行為共用）
     if (u->cooldownTimer > 0.0f)
@@ -226,7 +344,7 @@ static void update_unit(Game *g, Unit *u, float dt)
         {
             Unit *a = &g->units[i];
             if (!a->alive || a == u) continue;
-            if ((a->type != UNIT_ENEMY) != isPlayer) continue; // 只找同陣營
+            if (!same_faction(a->type, u->type)) continue; // 只找同陣營
             if (fabsf(a->x - u->x) > u->range) continue;       // 超出治療範圍
             float ratio = (float)a->hp / a->maxHp;
             if (ratio < worstRatio) { worstRatio = ratio; ally = a; }
@@ -312,7 +430,8 @@ static void update_unit(Game *g, Unit *u, float dt)
     {
         Unit *e = &g->units[i];
         if (!e->alive) continue;
-        if ((e->type != UNIT_ENEMY) == isPlayer) continue; // 同陣營跳過
+        if (same_faction(e->type, u->type)) continue; // 同陣營跳過
+        if (e->knockTimer > 0.0f) continue; // 擊飛中的單位被無視，其他人繼續前進
         float dist = fabsf(e->x - u->x);
         if (dist < bestDist) { bestDist = dist; target = e; }
     }
@@ -381,13 +500,16 @@ static void update_unit(Game *g, Unit *u, float dt)
 
     u->isAttacking = engaged;
 
-    // 未交戰則前進；若前方有友軍擋路（間距內）則停下排隊
+    // 未交戰則前進（受緩速/停止效果影響）；若前方有友軍擋路（間距內）則停下排隊
     if (!engaged)
     {
+        float spd = u->speed;
+        if (u->slowTimer > 0.0f)   spd = 1.0f; // 緩速中：速度強制變為 1
+        if (u->freezeTimer > 0.0f) spd = 0.0f; // 停止中：無法移動
         float d = nearest_friendly_ahead(g, u);
         bool blocked = (d >= 0.0f && d <= UNIT_SPACING);
-        if (!blocked)
-            u->x += u->speed * u->direction * dt;
+        if (!blocked && spd > 0.0f)
+            u->x += spd * u->direction * dt;
     }
 }
 
@@ -420,7 +542,7 @@ void game_update(Game *g, float dt)
         // 統計目前敵方單位數，達上限則跳過（保留槽位給玩家）
         int enemyCount = 0;
         for (int i = 0; i < MAX_UNITS; i++)
-            if (g->units[i].alive && g->units[i].type == UNIT_ENEMY)
+            if (g->units[i].alive && is_enemy_type(g->units[i].type))
                 enemyCount++;
 
         if (enemyCount < MAX_ENEMY_UNITS)
@@ -456,7 +578,7 @@ void game_update(Game *g, float dt)
     // 重新計算「我方」存活單位數（只算玩家方，供 UI 顯示；用類型判斷較 direction 穩健）
     int count = 0;
     for (int i = 0; i < MAX_UNITS; i++)
-        if (g->units[i].alive && g->units[i].type != UNIT_ENEMY) count++;
+        if (g->units[i].alive && !is_enemy_type(g->units[i].type)) count++;
     g->unitCount = count;
 
     // 勝負判定：同幀兩座基地都被摧毀時判玩家勝（玩家為攻擊方）
