@@ -110,6 +110,27 @@ def lerp(a, b, t):
 
 # ===== 背景 1280x720 =====
 def make_bg():
+    # 优先使用使用者提供的照片 (tools/bg_source.jpg) 做像素化背景
+    src = os.path.join(os.path.dirname(__file__), "bg_source.jpg")
+    if os.path.exists(src):
+        img = Image.open(src).convert("RGB")
+        w, h = img.size
+        target = 1280 / 720
+        if w / h > target:  # 裁切置中至 16:9
+            nw = int(h * target)
+            img = img.crop(((w - nw) // 2, 0, (w + nw) // 2, h))
+        else:
+            nh = int(w / target)
+            img = img.crop((0, (h - nh) // 2, w, (h + nh) // 2))
+        scale = 4  # 像素化: 縮小 -> 放大 -> 色階量化
+        small = img.resize((1280 // scale, 720 // scale), Image.LANCZOS)
+        img = small.resize((1280, 720), Image.NEAREST)
+        img = img.quantize(colors=48, method=Image.MEDIANCUT, dither=Image.Dither.NONE)
+        img = img.convert("RGB")
+        path = os.path.join(OUT, "bg.png")
+        img.save(path)
+        print("  ->", os.path.relpath(path))
+        return
     c = C(1280, 720)
     ground_y = 560
 
