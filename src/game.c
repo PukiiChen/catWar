@@ -516,9 +516,9 @@ static void update_unit(Game *g, Unit *u, float dt)
         // 檢查是否已在攻擊範圍內（如果是，停止移動）
         bool inRange = (target && bestDist <= u->range);
         
-        // 檢查前方是否有友軍擋路（僅防止重疊，允許接近敵人）
+        // 檢查前方是否有友軍擋路（極小間距，僅防止完全重疊）
         float d = nearest_friendly_ahead(g, u);
-        bool blocked = (d >= 0.0f && d <= 15.0f); // 15px 僅防止重疊
+        bool blocked = (d >= 0.0f && d <= 5.0f); // 5px 僅防止完全重疊
         
         if (!blocked && !inRange && spd > 0.0f)
             u->x += spd * u->direction * dt;
