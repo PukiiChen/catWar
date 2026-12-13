@@ -16,6 +16,20 @@ int main(void)
     {
         float dt = GetFrameTime();
 
+        // --- ESC：任何狀態下皆可結束遊戲 ---
+        if (IsKeyPressed(KEY_ESCAPE))
+            break;
+
+        // --- 標題畫面：按空白 / Enter / 滑鼠左鍵開始 ---
+        if (game.state == STATE_TITLE)
+        {
+            if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)
+                || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                game.state = STATE_PLAYING;
+            }
+        }
+
         // --- 玩家輸入：出擊 ---
         if (game.state == STATE_PLAYING)
         {
@@ -32,11 +46,12 @@ int main(void)
             if (IsKeyPressed(KEY_THREE)) game_spawnUnit(&game, UNIT_CAT_RANGED, 1);
         }
 
-        // 重新開始
+        // 重新開始：直接回到對戰（不再經標題），方便連續重玩
         if ((game.state == STATE_WIN || game.state == STATE_LOSE)
             && IsKeyPressed(KEY_R))
         {
             game_init(&game);
+            game.state = STATE_PLAYING;
         }
 
         // --- 更新 ---

@@ -13,9 +13,12 @@ static Font uiFont = { 0 };
 static bool fontLoaded = false;
 
 // 遊戲中所有會繪製的非 ASCII 文字（含標點），供收集 codepoint。
+// 注意：新增任何中文 UI 字串都必須加進這裡，否則字型 atlas 缺字會顯示 ?。
 static const char *const ui_texts[] = {
-    "存活單位", "工人貓", "基本貓", "坦克貓", "遠程貓",
+    "我方單位", "工人貓", "基本貓", "坦克貓", "遠程貓",
     "勝利！按 R 重新開始", "失敗... 按 R 重新開始",
+    "貓咪大戰爭", "按 空白鍵 / Enter / 滑鼠左鍵 開始",
+    "摧毀敵方基地即可獲勝", "錢不夠！", "ESC 結束遊戲",
 };
 
 // 解碼一個 UTF-8 字元，回傳 codepoint 並前進索引。
@@ -222,6 +225,16 @@ static void draw_spawn_buttons(const Game *g)
         int cw = measure_text(buf, 18);
         draw_text(buf, (int)(r.x + r.width - cw - 12), (int)(r.y + 14), 18, costColor);
     }
+
+    // 「錢不夠！」提示：出擊被拒絕後短暫顯示在按鈕列上方置中
+    if (g->denyTimer > 0.0f)
+    {
+        const char *msg = "錢不夠！";
+        int tw = measure_text(msg, 22);
+        int tx = (SCREEN_WIDTH - tw) / 2;
+        int ty = (int)BUTTON_Y - 34;
+        draw_text(msg, tx, ty, 22, RED);
+    }
 }
 
 // 公開給 main.c：判斷滑鼠點到哪個出擊按鈕，回傳對應 UnitType，無則 -1
@@ -236,9 +249,78 @@ int spawn_button_hit(float mx, float my)
     return -1;
 }
 
+// ===== 標題畫面 =====
+
+// 繪製一隻簡易裝飾用貓咪（色塊 + 耳朵 + 眼睛），x 為水平中心、y 為頭頂
+static void draw_deco_cat(float x, float y, Color c)
+{
+    int size = 40;
+    int bx = (int)(x - size / 2.0f);
+    int by = (int)y;
+    // 耳朵
+    DrawRectangle(bx + 4, by - 8, 10, 10, c);
+    DrawRectangle(bx + size - 14, by - 8, 10, 10, c);
+    // 身體
+    DrawRectangle(bx, by, size, size, c);
+    DrawRectangleLines(bx, by, size, size, DARKGRAY);
+    // 眼睛
+    DrawRectangle(bx + 10, by + 14, 6, 6, BLACK);
+    DrawRectangle(bx + 24, by + 14, 6, 6, BLACK);
+}
+
+// 標題畫面：天空、 Ground、大標題、裝飾貓、開始提示（閃爍）
+static void draw_title_screen(void)
+{
+    ClearBackground((Color){ 135, 206, 235, 255 }); // 天空藍
+    DrawRectangle(0, (int)GROUND_Y, SCREEN_WIDTH, SCREEN_HEIGHT - (int)GROUND_Y,
+                  (Color){ 120, 200, 120, 255 });   // 草地
+    DrawLine(0, (int)GROUND_Y, SCREEN_WIDTH, (int)GROUND_Y, DARKGREEN);
+
+    // 主標題
+    const char *title = "Cat War";
+    int tw = measure_text(title, 72);
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 150, 72, (Color){ 60, 60, 90, 255 });
+
+    // 副標題
+    const char *sub = "貓咪大戰爭";
+    int sw = measure_text(sub, 40);
+    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 250, 40, (Color){ 90, 90, 120, 255 });
+
+    // 裝飾貓（站在地面上）
+    float catY = GROUND_Y - 40;
+    draw_deco_cat(SCREEN_WIDTH / 2.0f - 80, catY, (Color){ 240, 200, 120, 255 });
+    draw_deco_cat(SCREEN_WIDTH / 2.0f,      catY, (Color){ 180, 120,  60, 255 });
+    draw_deco_cat(SCREEN_WIDTH / 2.0f + 80, catY, (Color){ 250, 230, 180, 255 });
+
+    // 開始提示（閃爍）
+    if ((int)(GetTime() * 2.0f) % 2 == 0)
+    {
+        const char *start = "按 空白鍵 / Enter / 滑鼠左鍵 開始";
+        int stw = measure_text(start, 24);
+        draw_text(start, (SCREEN_WIDTH - stw) / 2, 430, 24, (Color){ 40, 40, 60, 255 });
+    }
+
+    // 玩法提示
+    const char *hint = "摧毀敵方基地即可獲勝";
+    int hw = measure_text(hint, 20);
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 480, 20, GRAY);
+
+    // ESC 提示（右下角）
+    const char *escHint = "ESC 結束遊戲";
+    int ew = measure_text(escHint, 16);
+    draw_text(escHint, SCREEN_WIDTH - ew - 16, SCREEN_HEIGHT - 28, 16, GRAY);
+}
+
 void game_render(const Game *g)
 {
     init_font();
+
+    // 標題畫面直接覆蓋整個畫面
+    if (g->state == STATE_TITLE)
+    {
+        draw_title_screen();
+        return;
+    }
 
     // 背景與地面
     ClearBackground((Color){ 200, 230, 255, 255 }); // 天空
@@ -258,7 +340,7 @@ void game_render(const Game *g)
     // UI 頂部列
     DrawRectangle(0, 0, SCREEN_WIDTH, 44, (Color){ 40, 40, 60, 200 });
     char buf[64];
-    snprintf(buf, sizeof(buf), "存活單位: %d", g->unitCount);
+    snprintf(buf, sizeof(buf), "我方單位: %d", g->unitCount);
     draw_text(buf, 20, 12, 20, LIGHTGRAY);
 
     // 金錢：右上角

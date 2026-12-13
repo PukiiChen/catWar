@@ -8,14 +8,16 @@
 #define BASE_DAMAGE_MONEY  0.5f   // 對敵方基地每點傷害獲得的金錢
 #define ENEMY_SPAWN_INTERVAL 3.0f // 敵方出怪間隔（秒）
 
-// 初始化遊戲狀態
+// 初始化遊戲狀態（停在標題畫面，等待玩家開始）
 void game_init(Game *g)
 {
-    g->state = STATE_PLAYING;
+    g->state = STATE_TITLE;
     g->money = 200;
     g->maxMoney = 9999;
     g->unitCount = 0;
     g->incomeAccrue = 0.0f;
+    g->elapsedTime = 0.0f;
+    g->denyTimer = 0.0f;
     g->enemySpawnTimer = 0.0f;
     g->enemySpawnInterval = ENEMY_SPAWN_INTERVAL;
 
@@ -31,6 +33,14 @@ void game_spawnUnit(Game *g, UnitType type, int side)
 {
     if (g->state != STATE_PLAYING) return;
 
+    // 玩家方：先檢查金錢，不足則直接拒絕（不建立單位）並給反饋
+    if (side == 1 && g->money < unit_cost(type))
+    {
+        audio_play_deny();
+        g->denyTimer = 1.0f;   // 觸發「錢不夠！」視覺提示
+        return;
+    }
+
     // 找一個空槽位
     int slot = -1;
     for (int i = 0; i < MAX_UNITS; i++)
@@ -44,12 +54,43 @@ void game_spawnUnit(Game *g, UnitType type, int side)
                           : g->enemyBase.x - 60.0f;
     unit_init(u, type, side, x, GROUND_Y);
 
-    // 玩家方需檢查並扣除金錢
-    if (side == 1)
+    // 敵方單位：依已進行時間隨難度遞增（每 30 秒強度 +15%）
+    if (side == -1)
     {
-        if (g->money < u->cost) { u->alive = false; return; } // 錢不夠
-        g->money -= u->cost;
+        int tier = (int)(g->elapsedTime / 30.0f);
+        float mult = 1.0f + tier * 0.15f;
+        u->maxHp   = (int)(u->maxHp   * mult);
+        u->hp      = u->maxHp;
+        u->attack  = (int)(u->attack  * mult);
     }
+
+    // 玩家方扣除金錢（費用在建立單位後已確認支付得起）
+    if (side == 1)
+        g->money -= u->cost;
+}
+
+// 計算「前方最近的同陣營單位」距離（沿移動方向）。
+// 回傳 -1 表示前方沒有友軍。用於排隊碰撞，避免單位完全重疊。
+static float nearest_friendly_ahead(const Game *g, const Unit *u)
+{
+    float best = -1.0f;
+    for (int i = 0; i < MAX_UNITS; i++)
+    {
+        const Unit *f = &g->units[i];
+        if (!f->alive || f == u) continue;
+        if (f->direction != u->direction) continue;
+
+        float d;
+        if (u->direction == 1) {           // 向右移動：只看右側友軍
+            if (f->x <= u->x) continue;
+            d = f->x - u->x;
+        } else {                           // 向左移動：只看左側友軍
+            if (f->x >= u->x) continue;
+            d = u->x - f->x;
+        }
+        if (best < 0.0f || d < best) best = d;
+    }
+    return best;
 }
 
 // 更新單一單位：尋找目標、攻擊或移動
@@ -104,9 +145,14 @@ static void update_unit(Game *g, Unit *u, float dt)
 
     u->isAttacking = engaged;
 
-    // 未交戰則前進
+    // 未交戰則前進；若前方有友軍擋路（間距內）則停下排隊
     if (!engaged)
-        u->x += u->speed * u->direction * dt;
+    {
+        float d = nearest_friendly_ahead(g, u);
+        bool blocked = (d >= 0.0f && d <= UNIT_SPACING);
+        if (!blocked)
+            u->x += u->speed * u->direction * dt;
+    }
 
     // 冷卻計時
     if (u->cooldownTimer > 0.0f)
@@ -118,6 +164,9 @@ void game_update(Game *g, float dt)
 {
     if (g->state != STATE_PLAYING) return;
 
+    g->elapsedTime += dt;
+    if (g->denyTimer > 0.0f) g->denyTimer -= dt;
+
     // 被動收入
     g->incomeAccrue += INCOME_RATE * dt;
     if (g->incomeAccrue >= 1.0f)
@@ -128,12 +177,23 @@ void game_update(Game *g, float dt)
         if (g->money > g->maxMoney) g->money = g->maxMoney;
     }
 
-    // 敵方自動出怪
+    // 敵方自動出怪：間隔隨時間縮短（最快 1.2 秒），且受數量上限約束
+    float interval = g->enemySpawnInterval - g->elapsedTime * 0.02f;
+    if (interval < 1.2f) interval = 1.2f;
+
     g->enemySpawnTimer += dt;
-    if (g->enemySpawnTimer >= g->enemySpawnInterval)
+    if (g->enemySpawnTimer >= interval)
     {
         g->enemySpawnTimer = 0.0f;
-        game_spawnUnit(g, UNIT_ENEMY, -1);
+
+        // 統計目前敵方單位數，達上限則跳過（保留槽位給玩家）
+        int enemyCount = 0;
+        for (int i = 0; i < MAX_UNITS; i++)
+            if (g->units[i].alive && g->units[i].direction == -1)
+                enemyCount++;
+
+        if (enemyCount < MAX_ENEMY_UNITS)
+            game_spawnUnit(g, UNIT_ENEMY, -1);
     }
 
     // 更新所有存活單位
@@ -143,15 +203,15 @@ void game_update(Game *g, float dt)
             update_unit(g, &g->units[i], dt);
     }
 
-    // 重新計算存活單位數
+    // 重新計算「我方」存活單位數（只算玩家方，供 UI 顯示）
     int count = 0;
     for (int i = 0; i < MAX_UNITS; i++)
-        if (g->units[i].alive) count++;
+        if (g->units[i].alive && g->units[i].direction == 1) count++;
     g->unitCount = count;
 
-    // 勝負判定
-    if (g->playerBase.hp <= 0)
-        g->state = STATE_LOSE;
-    else if (g->enemyBase.hp <= 0)
+    // 勝負判定：同幀兩座基地都被摧毀時判玩家勝（玩家為攻擊方）
+    if (g->enemyBase.hp <= 0)
         g->state = STATE_WIN;
+    else if (g->playerBase.hp <= 0)
+        g->state = STATE_LOSE;
 }

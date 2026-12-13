@@ -21,6 +21,11 @@
 #define BUTTON_GAP 30
 #define BUTTON_Y (SCREEN_HEIGHT - BUTTON_H - 20)
 
+// 同陣營單位之間的最小間距（避免完全重疊、形成排隊）
+#define UNIT_SPACING 26.0f
+// 敵方單位數量上限（保留槽位給玩家，避免敵方佔滿 MAX_UNITS）
+#define MAX_ENEMY_UNITS 30
+
 // ===== 枚舉 =====
 typedef enum {
     STATE_TITLE,
@@ -73,6 +78,8 @@ typedef struct {
     float enemySpawnTimer;     // 敵方出怪計時器
     float enemySpawnInterval;  // 敵方出怪間隔（秒）
     float incomeAccrue;        // 金錢累積器（被動收入用）
+    float elapsedTime;         // 已進行的遊戲時間（秒），供難度遞增使用
+    float denyTimer;           // >0 時顯示「錢不夠！」提示（出擊被拒絕的反饋）
 } Game;
 
 // ===== 函式原型 =====
@@ -92,5 +99,6 @@ void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my);  // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
 void audio_init(void);
 void audio_play_hit(void);
+void audio_play_deny(void);   // 玩家動作被拒絕（金錢不足等）
 
 #endif // GAME_H
