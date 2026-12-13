@@ -140,7 +140,7 @@ static void init_assets(void)
 }
 
 // 繪製單張貼圖：錨點為底部中心 (cx, bottomY)，dir=-1 水平翻轉。
-// frameW/frameH 為單格尺寸（單位為 32x32 兩幀表，基地為整張圖）。
+// frameW/frameH 為單格尺寸（單位為 48x48 兩幀表，基地為整張圖）。
 static void draw_sprite(const Sprite *s, int frameW, int frameH, int frame,
                         float cx, float bottomY, float scale, int dir, bool useTint)
 {
@@ -174,15 +174,15 @@ static void draw_unit(const Unit *u)
 {
     if (!u->alive) return;
 
-    const float scale = 2.0f;              // 32x32 -> 64x64
-    float w = 32 * scale, h = 32 * scale;
+    const float scale = 2.0f;              // 48x48 -> 96x96
+    float w = 48 * scale, h = 48 * scale;
 
     if (sprCat[u->type].ok)
     {
         // 行走動畫：兩幀循環；攻擊時定格並套紅色調
         int frame = u->isAttacking ? 0
                   : (int)(GetTime() * 4.0f + u->x * 0.1f) % 2;
-        draw_sprite(&sprCat[u->type], 32, 32, frame,
+        draw_sprite(&sprCat[u->type], 48, 48, frame,
                     u->x, u->y, scale, u->direction, u->isAttacking);
     }
     else
@@ -308,10 +308,10 @@ static void draw_spawn_buttons(const Game *g)
         int iconSize = 48;
         if (sprCat[type].ok)
         {
-            draw_sprite(&sprCat[type], 32, 32, 0,
+            draw_sprite(&sprCat[type], 48, 48, 0,
                         r.x + 12 + iconSize / 2.0f,
                         r.y + (BUTTON_H - iconSize) / 2.0f + iconSize,
-                        1.5f, 1, false);
+                        1.0f, 1, false);
         }
         else
         {

@@ -4,7 +4,7 @@
 import math
 import os
 import random
-from PIL import Image
+from PIL import Image, ImageEnhance
 
 random.seed(20260611)  # 固定種子，結果可重現
 
@@ -322,11 +322,52 @@ def make_cat(kind, frame):
     return c
 
 
+CAT_FRAME = 48  # 單位單格尺寸（表為 96x48 兩幀）
+
+
+def _cat_from_photo(src, w=CAT_FRAME, h=CAT_FRAME):
+    """去背貓咪照片 -> 裁切置中(底部錨點) -> 增艷+量化，符合 Y2K 風格。"""
+    img = Image.open(src).convert("RGBA")
+    bbox = img.split()[-1].getbbox()
+    if bbox:
+        img = img.crop(bbox)
+    alpha = img.split()[-1]
+    rgb = img.convert("RGB")
+    rgb = ImageEnhance.Color(rgb).enhance(1.15)   # 增艷
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.06)
+    img = rgb
+    img.putalpha(alpha)
+    iw, ih = img.size
+    s = min(w / iw, h / ih)
+    nw, nh = max(1, int(iw * s)), max(1, int(ih * s))
+    img = img.resize((nw, nh), Image.LANCZOS)
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    canvas.paste(img, ((w - nw) // 2, h - nh), img)
+    rgb = canvas.convert("RGB").quantize(colors=48, method=Image.MEDIANCUT,
+                                         dither=Image.Dither.NONE).convert("RGB")
+    out = Image.new("RGBA", (w, h))
+    out.paste(rgb, (0, 0))
+    out.putalpha(canvas.split()[-1])
+    c = C(w, h)
+    c.im = out
+    c.px = out.load()
+    return c
+
+
 def make_unit_sheet(kind):
-    """64x32：左帧0、右帧1"""
-    sheet = C(64, 32)
-    sheet.paste(make_cat(kind, 0), 0, 0)
-    sheet.paste(make_cat(kind, 1), 32, 0)
+    """96x48：左幀0、右幀1。有去背照片來源時用照片，否則程序化繪製。"""
+    src = os.path.join(os.path.dirname(__file__), f"cat_{kind}_src.png")
+    sheet = C(2 * CAT_FRAME, CAT_FRAME)
+    if os.path.exists(src):
+        cat = _cat_from_photo(src)
+        sheet.paste(cat, 0, 0)
+        bob = C(CAT_FRAME, CAT_FRAME)   # 第二幀：整體上移 1px 的踏步感
+        bob.paste(cat, 0, -1)
+        sheet.paste(bob, CAT_FRAME, 0)
+    else:
+        ox, oy = (CAT_FRAME - 32) // 2, CAT_FRAME - 32
+        sheet.paste(make_cat(kind, 0), ox, oy)
+        sheet.paste(make_cat(kind, 1), ox, oy)
     sheet.save(os.path.join(OUT, f"cat_{kind}.png"))
 
 
@@ -524,16 +565,16 @@ def make_preview():
 
     def put_unit(kind, x, y, frame, flip=False, hp=1.0):
         sheet = Image.open(os.path.join(OUT, f"cat_{kind}.png")).convert("RGBA")
-        f = sheet.crop((frame * 32, 0, frame * 32 + 32, 32))
+        f = sheet.crop((frame * 48, 0, frame * 48 + 48, 48))
         if flip:
             f = f.transpose(Image.FLIP_LEFT_RIGHT)
-        bg.paste(f, (int(x) - 16, int(y) - 32), f)
+        bg.paste(f, (int(x) - 24, int(y) - 48), f)
         # 血量條
-        w = 30
+        w = 40
         bg.paste(Image.new("RGBA", (w, 4), (0x30, 0x30, 0x30, 255)),
-                 (int(x) - 15, int(y) - 40))
+                 (int(x) - 20, int(y) - 56))
         bg.paste(Image.new("RGBA", (int(w * hp), 4), (0x4E, 0xD8, 0x4E, 255)),
-                 (int(x) - 15, int(y) - 40))
+                 (int(x) - 20, int(y) - 56))
 
     put_unit("basic", 300, 560, 0)
     put_unit("basic", 340, 560, 1)
@@ -551,8 +592,8 @@ def make_preview():
     for i, kind in enumerate(("basic", "tank", "ranged")):
         bg.paste(btn, (x0 + i * 200, 630), btn)
         sheet = Image.open(os.path.join(OUT, f"cat_{kind}.png")).convert("RGBA")
-        f = sheet.crop((0, 0, 32, 32))
-        bg.paste(f, (x0 + i * 200 + 17, 649), f)
+        f = sheet.crop((0, 0, 48, 48))
+        bg.paste(f, (x0 + i * 200 + 9, 641), f)
 
     prev = os.path.join(os.path.dirname(__file__), "preview.png")
     bg.save(prev)
