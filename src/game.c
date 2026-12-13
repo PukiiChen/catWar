@@ -31,12 +31,13 @@ static const LevelDef level_defs[NUM_LEVELS] = {
 };
 
 // ===== 貓咪類型表 =====
-// 10 隻可出擊的貓（依出擊按鈕順序），編隊選擇與出擊按鈕共用。
-#define NUM_CAT_TYPES 10
+// 11 隻可出擊的貓（編隊選擇池），編隊選擇與出擊按鈕共用。
+// 編隊只有 10 格：玩家從這裡挑 10 隻上場（連擊貓排在最後，要自己挑取代）。
+#define NUM_CAT_TYPES 11
 static const UnitType cat_types[NUM_CAT_TYPES] = {
     UNIT_CAT_BASIC, UNIT_CAT_TANK, UNIT_CAT_RANGED, UNIT_CAT_Battle,
     UNIT_CAT_SLOW,  UNIT_CAT_FREEZE, UNIT_CAT_KNOCK, UNIT_CAT_HEAVY,
-    UNIT_CAT_AOE,   UNIT_CAT_WIND,
+    UNIT_CAT_AOE,   UNIT_CAT_WIND,  UNIT_CAT_DOUBLE,
 };
 
 UnitType game_cat_type(int i)
@@ -319,6 +320,12 @@ static void update_unit(Game *g, Unit *u, float dt)
             else
             {
                 hit_unit(g, u, target);
+                // 2 段攻擊：登記 0.15 秒後的第二段命中（記住目標索引）
+                if (u->hit2Delay > 0.0f)
+                {
+                    u->hit2Timer  = u->hit2Delay;
+                    u->hit2Target = (int)(target - g->units);
+                }
             }
             u->cooldownTimer = u->cooldown;
             audio_play_hit();
@@ -331,6 +338,12 @@ static void update_unit(Game *g, Unit *u, float dt)
         if (u->cooldownTimer <= 0.0f)
         {
             enemyBase->hp -= u->attack;
+            // 2 段攻擊：登記 0.15 秒後的第二段（打基地，目標索引 -1）
+            if (u->hit2Delay > 0.0f)
+            {
+                u->hit2Timer  = u->hit2Delay;
+                u->hit2Target = -1;
+            }
             u->cooldownTimer = u->cooldown;
             audio_play_hit();
             // 玩家損傷敵方基地可獲得金錢
@@ -360,6 +373,36 @@ static void update_unit(Game *g, Unit *u, float dt)
     // 特殊效果計時遞減
     if (u->slowTimer > 0.0f)   u->slowTimer -= dt;
     if (u->freezeTimer > 0.0f) u->freezeTimer -= dt;
+
+    // 2 段攻擊：第二段計時，時間到就打出第二下
+    if (u->hit2Timer > 0.0f)
+    {
+        u->hit2Timer -= dt;
+        if (u->hit2Timer <= 0.0f)
+        {
+            u->hit2Timer = 0.0f;
+            if (u->hit2Target >= 0)
+            {
+                // 第二段打單位：目標若已死亡、是友軍、或被擊飛中，就跳過
+                Unit *t2 = &g->units[u->hit2Target];
+                if (t2->alive && t2->direction != u->direction &&
+                    t2->knockTimer <= 0.0f)
+                    hit_unit(g, u, t2);
+            }
+            else
+            {
+                // 第二段打基地
+                Base *b = (u->direction == 1) ? &g->enemyBase : &g->playerBase;
+                b->hp -= u->attack;
+                if (u->direction == 1)
+                {
+                    g->money += (int)(u->attack * BASE_DAMAGE_MONEY);
+                    if (g->money > g->maxMoney) g->money = g->maxMoney;
+                }
+            }
+            audio_play_hit();
+        }
+    }
 }
 
 // 主更新迴圈

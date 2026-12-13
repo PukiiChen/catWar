@@ -18,7 +18,7 @@ static const char *const ui_texts[] = {
     "勝利！按 R 重玩本關、ESC 回關卡選擇", "失敗... 按 R 重玩本關、E 回關卡選擇",
     "選擇關卡", "第 關", "關卡", "點選關卡開始遊戲、或先編隊",
     "工作貓升級", "收入", "敵方", "費用",
-    "冰凍貓", "雷擊貓", "擊飛貓", "巨無霸貓", "砲擊貓", "風暴貓",
+    "冰凍貓", "雷擊貓", "擊飛貓", "巨無霸貓", "砲擊貓", "風暴貓", "連擊貓",
     "編隊選擇", "上場編隊", "空位", "確定", "重置",
     "點側卡或滑動切換、點中間的貓加入編隊", "目前", "點擊加入編隊",
     "第 格",
@@ -113,6 +113,7 @@ static Color unit_color(UnitType type)
         case UNIT_CAT_HEAVY:  return (Color){  90, 160,  90, 255 }; // 深綠
         case UNIT_CAT_AOE:    return (Color){  60,  90, 180, 255 }; // 深藍
         case UNIT_CAT_WIND:   return (Color){ 120, 220, 200, 255 }; // 青綠
+        case UNIT_CAT_DOUBLE: return (Color){ 255, 210,  80, 255 }; // 金黃
         case UNIT_ENEMY:      return (Color){ 120, 120, 140, 255 }; // 灰紫
         case UNIT_ENEMY_STRONG: return (Color){ 140,  40,  60, 255 }; // 深紅（強敵）
     }
@@ -194,6 +195,7 @@ static const char* unit_name(UnitType type)
         case UNIT_CAT_HEAVY:  return "巨無霸貓";
         case UNIT_CAT_AOE:    return "砲擊貓";
         case UNIT_CAT_WIND:   return "風暴貓";
+        case UNIT_CAT_DOUBLE: return "連擊貓";
         default: return "?";
     }
 }

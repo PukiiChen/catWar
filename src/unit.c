@@ -52,6 +52,11 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->range = 120.0f; u->cooldown = 1.6f; u->cost = 300; u->money = 0;
             u->isAoe = true; u->knockChance = 0.5f;
             break;
+        case UNIT_CAT_DOUBLE:  // 連擊貓：2 段攻擊（0 秒與 0.15 秒），每段 15% 擊飛
+            u->maxHp = 150;   u->attack = 8;   u->speed = 50.0f;
+            u->range = 50.0f; u->cooldown = 1.2f; u->cost = 150; u->money = 0;
+            u->knockChance = 0.15f; u->hit2Delay = 0.15f;
+            break;
         case UNIT_ENEMY:       // 敵方單位
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0; u->money = 100;
@@ -76,6 +81,7 @@ void unit_init(Unit *u, UnitType type, int direction, float x, float y)
     u->slowChance = 0.0f;    u->slowDuration = 0.0f;
     u->freezeChance = 0.0f;  u->freezeDuration = 0.0f;
     u->knockChance = 0.0f;   u->isAoe = false;
+    u->hit2Delay = 0.0f;     u->hit2Timer = 0.0f; u->hit2Target = -1;
     u->slowTimer = 0.0f;     u->freezeTimer = 0.0f;
     u->knockTimer = 0.0f;    u->knockStartX = x; u->knockDist = 0.0f;
     unit_set_stats(u, type);

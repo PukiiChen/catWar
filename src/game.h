@@ -43,6 +43,7 @@ typedef enum {
     UNIT_CAT_HEAVY,   // 巨無霸貓：血厚攻擊高（無特殊效果）
     UNIT_CAT_AOE,     // 砲擊貓：範圍攻擊，一次打範圍內所有敵人
     UNIT_CAT_WIND,    // 風暴貓：範圍攻擊＋有機率擊飛
+    UNIT_CAT_DOUBLE,  // 連擊貓：2 段攻擊（0 秒與 0.15 秒各 hit 一次）
     UNIT_ENEMY,       // 敵方單位
     UNIT_ENEMY_STRONG // 強敵：第二關起出現，血厚攻高
 } UnitType;
@@ -72,6 +73,11 @@ typedef struct {
     float freezeDuration;  // 停止持續秒數（期間無法移動）
     float knockChance;     // 命中時「擊飛」機率（0～1）
     bool  isAoe;           // 範圍攻擊：一次攻擊範圍內所有敵人
+
+    // --- 2 段攻擊（連擊貓：攻擊瞬間與 0.15 秒後各 hit 一次）---
+    float hit2Delay;       // 第二段命中延遲秒數（0 = 一般單段攻擊）
+    float hit2Timer;       // 執行期倒數：第二段還差幾秒（0 = 無待定第二段）
+    int   hit2Target;      // 第二段目標：units[] 索引，-1 = 打基地
 
     // --- 狀態計時器（被擊中時套用，隨時間遞減）---
     float slowTimer;       // 剩餘緩速時間（0 = 正常）
