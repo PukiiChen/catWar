@@ -17,7 +17,8 @@ static const char *const ui_texts[] = {
     "存活單位", "工人貓", "基本貓", "坦克貓", "遠程貓", "戰鬥貓",
     "勝利！按 R 重玩本關、ESC 回關卡選擇", "失敗... 按 R 重玩本關、E 回關卡選擇",
     "選擇關卡", "第 關", "關卡", "點選關卡開始遊戲",
-    "工作貓升級", "收入", "敵方",
+    "工作貓升級", "收入", "敵方", "費用",
+    "冰凍貓", "雷擊貓", "擊飛貓", "巨無霸貓", "砲擊貓", "風暴貓",
 };
 
 // 解碼一個 UTF-8 字元，回傳 codepoint 並前進索引。
@@ -103,6 +104,12 @@ static Color unit_color(UnitType type)
         case UNIT_CAT_TANK:   return (Color){ 180, 120,  60, 255 }; // 深橘
         case UNIT_CAT_RANGED: return (Color){ 250, 230, 180, 255 }; // 奶白
         case UNIT_CAT_Battle: return (Color){ 220,  80,  80, 255 }; // 紅色
+        case UNIT_CAT_SLOW:   return (Color){ 150, 200, 255, 255 }; // 冰藍
+        case UNIT_CAT_FREEZE: return (Color){ 180, 120, 255, 255 }; // 雷紫
+        case UNIT_CAT_KNOCK:  return (Color){ 255, 160,  60, 255 }; // 橘紅
+        case UNIT_CAT_HEAVY:  return (Color){  90, 160,  90, 255 }; // 深綠
+        case UNIT_CAT_AOE:    return (Color){  60,  90, 180, 255 }; // 深藍
+        case UNIT_CAT_WIND:   return (Color){ 120, 220, 200, 255 }; // 青綠
         case UNIT_ENEMY:      return (Color){ 120, 120, 140, 255 }; // 灰紫
         case UNIT_ENEMY_STRONG: return (Color){ 140,  40,  60, 255 }; // 深紅（強敵）
     }
@@ -123,6 +130,20 @@ static void draw_unit(const Unit *u)
     // 攻擊狀態提示（紅色邊框）
     if (u->isAttacking)
         DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
+
+    // 特殊效果提示：緩速＝藍框、停止＝淺藍粗框
+    if (u->slowTimer > 0.0f)
+        DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, BLUE);
+    if (u->freezeTimer > 0.0f)
+        DrawRectangleLines((int)body.x - 4, (int)body.y - 4, w + 8, h + 8, SKYBLUE);
+
+    // 擊飛中：橘色框＋地面影子（標示落點）
+    if (u->knockTimer > 0.0f)
+    {
+        DrawRectangleLines((int)body.x - 3, (int)body.y - 3, w + 6, h + 6, ORANGE);
+        DrawRectangle((int)u->x - 12, (int)GROUND_Y - 3, 24, 4,
+                      (Color){ 0, 0, 0, 70 });
+    }
 
     // 血量條
     float ratio = (float)u->hp / u->maxHp;
@@ -155,7 +176,7 @@ static void draw_base(const Base *b)
 
 // ===== 下方出擊按鈕 =====
 
-// 按鈕索引 -> 單位類型
+// 按鈕索引 -> 單位類型（前 4 隻是原有貓咪，後 6 隻是新增的特殊貓）
 static UnitType button_type(int i)
 {
     switch (i)
@@ -164,6 +185,12 @@ static UnitType button_type(int i)
         case 1: return UNIT_CAT_TANK;
         case 2: return UNIT_CAT_RANGED;
         case 3: return UNIT_CAT_Battle;
+        case 4: return UNIT_CAT_SLOW;
+        case 5: return UNIT_CAT_FREEZE;
+        case 6: return UNIT_CAT_KNOCK;
+        case 7: return UNIT_CAT_HEAVY;
+        case 8: return UNIT_CAT_AOE;
+        case 9: return UNIT_CAT_WIND;
     }
     return UNIT_ENEMY;
 }
@@ -177,17 +204,26 @@ static const char* unit_name(UnitType type)
         case UNIT_CAT_TANK:   return "坦克貓";
         case UNIT_CAT_RANGED: return "遠程貓";
         case UNIT_CAT_Battle: return "戰鬥貓";
+        case UNIT_CAT_SLOW:   return "冰凍貓";
+        case UNIT_CAT_FREEZE: return "雷擊貓";
+        case UNIT_CAT_KNOCK:  return "擊飛貓";
+        case UNIT_CAT_HEAVY:  return "巨無霸貓";
+        case UNIT_CAT_AOE:    return "砲擊貓";
+        case UNIT_CAT_WIND:   return "風暴貓";
         default: return "?";
     }
 }
 
-// 第 i 個按鈕的矩形（水平置中排列）
+// 第 i 個按鈕的矩形（分兩列、每列 5 個，水平置中排列）
 static Rectangle spawn_button_rect(int i)
 {
-    float totalW = NUM_SPAWN_BUTTONS * BUTTON_W + (NUM_SPAWN_BUTTONS - 1) * BUTTON_GAP;
+    int col = i % BUTTON_COLS;   // 第幾行（0～4）
+    int row = i / BUTTON_COLS;   // 第幾列（0～1）
+    float totalW = BUTTON_COLS * BUTTON_W + (BUTTON_COLS - 1) * BUTTON_GAP;
     float startX = (SCREEN_WIDTH - totalW) / 2.0f;
-    float x = startX + i * (BUTTON_W + BUTTON_GAP);
-    Rectangle r = { x, (float)BUTTON_Y, BUTTON_W, BUTTON_H };
+    float x = startX + col * (BUTTON_W + BUTTON_GAP);
+    float y = (float)BUTTON_Y + row * (BUTTON_H + BUTTON_ROW_GAP);
+    Rectangle r = { x, y, (float)BUTTON_W, (float)BUTTON_H };
     return r;
 }
 
@@ -217,24 +253,23 @@ static void draw_spawn_buttons(const Game *g)
         if (hover && enabled) border = WHITE;
         DrawRectangleLinesEx(r, 3, border);
 
-        // 貓咪圖示（色塊）
-        int iconSize = 42;
-        Rectangle icon = { r.x + 12, r.y + (BUTTON_H - iconSize) / 2.0f,
+        // 貓咪圖示（色塊，較小以配合兩列佈局）
+        int iconSize = 30;
+        Rectangle icon = { r.x + 8, r.y + (BUTTON_H - iconSize) / 2.0f,
                            (float)iconSize, (float)iconSize };
         Color iconColor = affordable ? unit_color(type) : (Color){ 90, 90, 90, 255 };
         DrawRectangleRec(icon, iconColor);
         DrawRectangleLinesEx(icon, 2, DARKGRAY);
 
         // 名稱
-        draw_text(unit_name(type), (int)(r.x + 64), (int)(r.y + 12), 20,
+        draw_text(unit_name(type), (int)(r.x + 46), (int)(r.y + 8), 16,
                   enabled ? RAYWHITE : GRAY);
 
-        // 費用（右側；買不起顯示紅色）
+        // 費用（名稱下方；買不起顯示紅色）
         char buf[32];
         snprintf(buf, sizeof(buf), "%d", cost);
         Color costColor = affordable ? GOLD : (Color){ 220, 90, 90, 255 };
-        int cw = measure_text(buf, 18);
-        draw_text(buf, (int)(r.x + r.width - cw - 12), (int)(r.y + 14), 18, costColor);
+        draw_text(buf, (int)(r.x + 46), (int)(r.y + 32), 14, costColor);
     }
 }
 
@@ -255,11 +290,12 @@ int spawn_button_hit(float mx, float my)
 #define WORKER_BTN_W 210
 #define WORKER_BTN_X 20
 
-// 升級按鈕的矩形（與出擊按鈕同高、靠左下）
+// 升級按鈕的矩形（靠左、高度跨兩列出擊按鈕）
 static Rectangle worker_button_rect(void)
 {
     Rectangle r = { (float)WORKER_BTN_X, (float)BUTTON_Y,
-                    (float)WORKER_BTN_W, (float)BUTTON_H };
+                    (float)WORKER_BTN_W,
+                    (float)(BUTTON_H * 2 + BUTTON_ROW_GAP) };
     return r;
 }
 
@@ -290,28 +326,26 @@ static void draw_worker_button(const Game *g)
 
     // 圖示：金色小方塊（代表工作貓）
     int iconSize = 40;
-    Rectangle icon = { r.x + 10, r.y + (BUTTON_H - iconSize) / 2.0f,
-                       (float)iconSize, (float)iconSize };
+    Rectangle icon = { r.x + 10, r.y + 10, (float)iconSize, (float)iconSize };
     Color iconColor = affordable ? (Color){ 240, 200, 80, 255 }
                                  : (Color){ 90, 90, 90, 255 };
     DrawRectangleRec(icon, iconColor);
     DrawRectangleLinesEx(icon, 2, DARKGRAY);
 
     // 標題
-    draw_text("工作貓升級", (int)(r.x + 58), (int)(r.y + 8), 18,
+    draw_text("工作貓升級", (int)(r.x + 58), (int)(r.y + 14), 18,
               enabled ? RAYWHITE : GRAY);
 
     // 等級與目前收入
     char buf[48];
     snprintf(buf, sizeof(buf), "Lv.%d 收入 %.0f/秒",
              g->workerLevel + 1, game_income_rate(g));
-    draw_text(buf, (int)(r.x + 58), (int)(r.y + 38), 14, LIGHTGRAY);
+    draw_text(buf, (int)(r.x + 58), (int)(r.y + 46), 14, LIGHTGRAY);
 
-    // 費用（右上角；買不起顯示紅色）
-    snprintf(buf, sizeof(buf), "%d", cost);
+    // 下次升級費用（買不起顯示紅色）
+    snprintf(buf, sizeof(buf), "費用 %d", cost);
     Color costColor = affordable ? GOLD : (Color){ 220, 90, 90, 255 };
-    int cw = measure_text(buf, 18);
-    draw_text(buf, (int)(r.x + r.width - cw - 10), (int)(r.y + 8), 18, costColor);
+    draw_text(buf, (int)(r.x + 58), (int)(r.y + 78), 16, costColor);
 }
 
 // ===== 關卡選擇畫面 =====

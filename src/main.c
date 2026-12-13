@@ -39,11 +39,17 @@ int main(void)
                 else if (worker_button_hit(GetMouseX(), GetMouseY()) >= 0)
                     game_upgrade_worker(&game); // 左下角：升級工作貓
             }
-            // 鍵盤快捷鍵（保留當備用）
-            if (IsKeyPressed(KEY_ONE)) game_spawnUnit(&game, UNIT_CAT_BASIC, 1);
-            if (IsKeyPressed(KEY_TWO)) game_spawnUnit(&game, UNIT_CAT_TANK, 1);
+            // 鍵盤快捷鍵（1～5＝上列、6～0＝下列）
+            if (IsKeyPressed(KEY_ONE))   game_spawnUnit(&game, UNIT_CAT_BASIC, 1);
+            if (IsKeyPressed(KEY_TWO))   game_spawnUnit(&game, UNIT_CAT_TANK, 1);
             if (IsKeyPressed(KEY_THREE)) game_spawnUnit(&game, UNIT_CAT_RANGED, 1);
-            if (IsKeyPressed(KEY_FOUR)) game_spawnUnit(&game, UNIT_CAT_Battle, 1);
+            if (IsKeyPressed(KEY_FOUR))  game_spawnUnit(&game, UNIT_CAT_Battle, 1);
+            if (IsKeyPressed(KEY_FIVE))  game_spawnUnit(&game, UNIT_CAT_SLOW, 1);
+            if (IsKeyPressed(KEY_SIX))   game_spawnUnit(&game, UNIT_CAT_FREEZE, 1);
+            if (IsKeyPressed(KEY_SEVEN)) game_spawnUnit(&game, UNIT_CAT_KNOCK, 1);
+            if (IsKeyPressed(KEY_EIGHT)) game_spawnUnit(&game, UNIT_CAT_HEAVY, 1);
+            if (IsKeyPressed(KEY_NINE))  game_spawnUnit(&game, UNIT_CAT_AOE, 1);
+            if (IsKeyPressed(KEY_ZERO))  game_spawnUnit(&game, UNIT_CAT_WIND, 1);
             if (IsKeyPressed(KEY_U)) game_upgrade_worker(&game);
         }
 

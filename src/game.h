@@ -14,12 +14,14 @@
 #define BASE_X_PLAYER  100.0f   // 玩家基地 X
 #define BASE_X_ENEMY    1180.0f  // 敵方基地 X
 
-// ===== UI 出擊按鈕（下方選擇角色）=====
-#define NUM_SPAWN_BUTTONS 4
-#define BUTTON_W 170
-#define BUTTON_H 70
-#define BUTTON_GAP 30
-#define BUTTON_Y (SCREEN_HEIGHT - BUTTON_H - 20)
+// ===== UI 出擊按鈕（下方選擇角色，分兩列、每列 5 個）=====
+#define NUM_SPAWN_BUTTONS 10
+#define BUTTON_W 150
+#define BUTTON_H 56
+#define BUTTON_GAP 12      // 同列按鈕的水平間距
+#define BUTTON_ROW_GAP 8   // 兩列之間的垂直間距
+#define BUTTON_COLS 5      // 每列 5 個
+#define BUTTON_Y (SCREEN_HEIGHT - 12 - BUTTON_H * 2 - BUTTON_ROW_GAP) // 上列 Y
 
 // ===== 枚舉 =====
 typedef enum {
@@ -34,6 +36,12 @@ typedef enum {
     UNIT_CAT_TANK,    // 坦克貓：較貴、血厚慢速
     UNIT_CAT_RANGED,  // 遠程貓：遠距離攻擊
     UNIT_CAT_Battle,  // 戰鬥貓：近距離輸出
+    UNIT_CAT_SLOW,    // 冰凍貓：攻擊有機率使敵人緩速（速度變 1）
+    UNIT_CAT_FREEZE,  // 雷擊貓：攻擊有機率使敵人動作停止
+    UNIT_CAT_KNOCK,   // 擊飛貓：攻擊有機率把敵人擊飛 100 距離
+    UNIT_CAT_HEAVY,   // 巨無霸貓：血厚攻擊高（無特殊效果）
+    UNIT_CAT_AOE,     // 砲擊貓：範圍攻擊，一次打範圍內所有敵人
+    UNIT_CAT_WIND,    // 風暴貓：範圍攻擊＋有機率擊飛
     UNIT_ENEMY,       // 敵方單位
     UNIT_ENEMY_STRONG // 強敵：第二關起出現，血厚攻高
 } UnitType;
@@ -55,6 +63,23 @@ typedef struct {
     int money;             // 打倒敵人獲得的金錢
     bool isAttacking;      // 目前是否處於攻擊狀態
     bool alive;            // 是否存活
+
+    // --- 特殊攻擊效果（依貓咪種類設定，見 unit.c）---
+    float slowChance;      // 命中時「緩速」機率（0～1）
+    float slowDuration;    // 緩速持續秒數（期間速度強制變為 1）
+    float freezeChance;    // 命中時「停止」機率（0～1）
+    float freezeDuration;  // 停止持續秒數（期間無法移動）
+    float knockChance;     // 命中時「擊飛」機率（0～1）
+    bool  isAoe;           // 範圍攻擊：一次攻擊範圍內所有敵人
+
+    // --- 狀態計時器（被擊中時套用，隨時間遞減）---
+    float slowTimer;       // 剩餘緩速時間（0 = 正常）
+    float freezeTimer;     // 剩餘停止時間（0 = 正常）
+
+    // --- 擊飛狀態（在空中時：無法攻擊、被其他人無視）---
+    float knockTimer;      // 剩餘擊飛時間（0 = 沒被擊飛）
+    float knockStartX;     // 擊飛起點的 X
+    float knockDist;       // 實際擊飛距離（帶正負號：正=往右、負=往左）
 } Unit;
 
 // 基地
