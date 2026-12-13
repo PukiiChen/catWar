@@ -506,15 +506,21 @@ static void update_unit(Game *g, Unit *u, float dt)
 
     u->isAttacking = engaged;
 
-    // 未交戰則前進（受緩速/停止效果影響）；若前方有友軍擋路（間距內）則停下排隊
+    // 未交戰則前進（受緩速/停止效果影響）
     if (!engaged)
     {
         float spd = u->speed;
         if (u->slowTimer > 0.0f)   spd = 1.0f; // 緩速中：速度強制變為 1
         if (u->freezeTimer > 0.0f) spd = 0.0f; // 停止中：無法移動
+        
+        // 檢查是否已在攻擊範圍內（如果是，停止移動）
+        bool inRange = (target && bestDist <= u->range);
+        
+        // 檢查前方是否有友軍擋路（僅防止重疊，允許接近敵人）
         float d = nearest_friendly_ahead(g, u);
-        bool blocked = (d >= 0.0f && d <= UNIT_SPACING);
-        if (!blocked && spd > 0.0f)
+        bool blocked = (d >= 0.0f && d <= 15.0f); // 15px 僅防止重疊
+        
+        if (!blocked && !inRange && spd > 0.0f)
             u->x += spd * u->direction * dt;
     }
 }
