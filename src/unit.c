@@ -19,11 +19,48 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->maxHp = 80;   u->attack = 8;  u->speed = 50.0f;
             u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75;
             break;
-        case UNIT_ENEMY:       // 敵方單位
+        case UNIT_CAT_HEALER:  // 補血貓：不攻擊、治療友軍（C：行為多樣化）
+            u->maxHp = 90;   u->attack = 0;  u->speed = 45.0f;
+            u->range = 150.0f; u->cooldown = 1.5f; u->cost = 100;
+            u->healPower = 20;  // 每次治療量（改為後方支援後生存力大增，調降以維持平衡）
+            break;
+        case UNIT_ENEMY:       // 敵方單位（基礎值，實際由 tier 覆蓋）
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0;
             break;
     }
+}
+
+// 依強度分級設定敵方屬性（placeholder）。
+// ★ character 分支請在此細化各級敵人的實際設計（可改成不同兵種/技能）。
+// 以基礎敵人（HP120 / ATK12 / SPD55）為基準，依 tier 縮放。
+void unit_apply_enemy_tier(Unit *u, EnemyTier tier)
+{
+    u->tier = (int)tier;
+    switch (tier)
+    {
+        case ENEMY_TIER_1:  // 嘍嘍：血少、速度快
+            u->maxHp = 70;   u->attack = 7;  u->speed = 65.0f;
+            u->range = 45.0f; u->cooldown = 0.9f;
+            break;
+        case ENEMY_TIER_2:  // 普通：基準
+            u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
+            u->range = 50.0f; u->cooldown = 1.0f;
+            break;
+        case ENEMY_TIER_3:  // 強：血厚
+            u->maxHp = 200;  u->attack = 16; u->speed = 50.0f;
+            u->range = 50.0f; u->cooldown = 1.1f;
+            break;
+        case ENEMY_TIER_4:  // 精英：高攻高血
+            u->maxHp = 320;  u->attack = 24; u->speed = 45.0f;
+            u->range = 55.0f; u->cooldown = 1.2f;
+            break;
+        case ENEMY_TIER_5:  // 王(BOSS)：極厚血、慢
+            u->maxHp = 560;  u->attack = 36; u->speed = 35.0f;
+            u->range = 60.0f; u->cooldown = 1.4f;
+            break;
+    }
+    u->hp = u->maxHp;
 }
 
 void unit_init(Unit *u, UnitType type, int direction, float x, float y)
@@ -35,8 +72,37 @@ void unit_init(Unit *u, UnitType type, int direction, float x, float y)
     u->cooldownTimer = 0.0f;
     u->isAttacking = false;
     u->alive = true;
+    u->tier = 0;  // 預設無分級（敵方由 unit_apply_enemy_tier 覆蓋）
+    u->healPower = 0;
+    // 依類型預設行為：補血貓為補血，其餘為戰鬥（敵方行為另行指派）
+    u->behavior = (type == UNIT_CAT_HEALER) ? BEHAVIOR_HEALER : BEHAVIOR_FIGHTER;
     unit_set_stats(u, type);
     u->hp = u->maxHp;
+}
+
+// 套用行為對屬性的修正（C：敵人行為多樣化）。
+// 補血：不攻擊、治療範圍大、間隔固定；突進：更快但血更少。
+// healPower 由呼叫端（game.c）依難度/強度設定，這裡只給內建預設。
+void unit_apply_behavior(Unit *u, UnitBehavior beh)
+{
+    u->behavior = beh;
+    switch (beh)
+    {
+        case BEHAVIOR_HEALER:
+            u->attack = 0;            // 補血貓不攻擊
+            u->range = 150.0f;        // 治療範圍
+            u->cooldown = 1.5f;       // 治療間隔
+            if (u->healPower <= 0) u->healPower = 20; // 預設補量（可被呼叫端覆蓋）
+            break;
+        case BEHAVIOR_RUSHER:
+            u->speed *= 1.6f;                    // 速度更快
+            u->maxHp = (int)(u->maxHp * 0.6f);   // 血量更少
+            u->hp = u->maxHp;
+            break;
+        case BEHAVIOR_FIGHTER:
+        default:
+            break;
+    }
 }
 
 // 取得某類型的出擊費用（供 UI 按鈕顯示，不需建立單位）
