@@ -30,6 +30,26 @@ static const LevelDef level_defs[NUM_LEVELS] = {
     { 1.2f, 12, 2, "出怪間隔 1.2 秒、強敵頻繁" },         // 第三關：出怪非常快、每 2 隻一隻強敵
 };
 
+// ===== 貓咪類型表 =====
+// 10 隻可出擊的貓（依出擊按鈕順序），編隊選擇與出擊按鈕共用。
+#define NUM_CAT_TYPES 10
+static const UnitType cat_types[NUM_CAT_TYPES] = {
+    UNIT_CAT_BASIC, UNIT_CAT_TANK, UNIT_CAT_RANGED, UNIT_CAT_Battle,
+    UNIT_CAT_SLOW,  UNIT_CAT_FREEZE, UNIT_CAT_KNOCK, UNIT_CAT_HEAVY,
+    UNIT_CAT_AOE,   UNIT_CAT_WIND,
+};
+
+UnitType game_cat_type(int i)
+{
+    if (i < 0 || i >= NUM_CAT_TYPES) return UNIT_ENEMY;
+    return cat_types[i];
+}
+
+int game_num_cats(void)
+{
+    return NUM_CAT_TYPES;
+}
+
 int game_num_levels(void)
 {
     return NUM_LEVELS;
@@ -69,12 +89,68 @@ void game_init(Game *g)
 {
     srand((unsigned int)time(NULL)); // 隨機種子（緩速/停止/擊飛的機率判定用）
     game_init_level(g, 0);
+
+    // 編隊預設：10 隻貓全部上場（依按鈕順序）
+    game_squad_reset(g);
 }
 
 // 回到關卡選擇畫面
 void game_goto_level_select(Game *g)
 {
     g->state = STATE_LEVEL_SELECT;
+}
+
+// ===== 編隊 =====
+
+// 重設為預設編隊：10 隻貓依順序全部上場
+void game_squad_reset(Game *g)
+{
+    for (int i = 0; i < NUM_SPAWN_BUTTONS; i++)
+        g->squad[i] = (i < NUM_CAT_TYPES) ? (int)cat_types[i] : -1;
+    g->squadBrowse = 0;
+    g->squadSlot = 0;
+}
+
+// 進入編隊選擇畫面
+void game_goto_squad(Game *g)
+{
+    g->state = STATE_SQUAD;
+}
+
+// 選取上半部要替換的編隊位置
+void game_squad_select_slot(Game *g, int slot)
+{
+    if (slot < 0 || slot >= NUM_SPAWN_BUTTONS) return;
+    g->squadSlot = slot;
+}
+
+// 把目前瀏覽的貓放入選取的編隊位置，並自動跳到下一個空位
+void game_squad_add(Game *g, UnitType type)
+{
+    if (g->squadSlot < 0 || g->squadSlot >= NUM_SPAWN_BUTTONS) return;
+    g->squad[g->squadSlot] = type;
+    // 自動跳到下一個空位（沒有空位就維持原選取）
+    for (int k = 1; k <= NUM_SPAWN_BUTTONS; k++)
+    {
+        int s = (g->squadSlot + k) % NUM_SPAWN_BUTTONS;
+        if (g->squad[s] < 0) { g->squadSlot = s; break; }
+    }
+}
+
+// 左右切換下半部瀏覽的貓咪（delta: -1 往上一隻、+1 往下一隻）
+void game_squad_browse_move(Game *g, int delta)
+{
+    g->squadBrowse += delta;
+    if (g->squadBrowse < 0) g->squadBrowse = 0;
+    if (g->squadBrowse >= NUM_CAT_TYPES) g->squadBrowse = NUM_CAT_TYPES - 1;
+}
+
+// 出擊編隊中第 slot 格的貓（空位或非法索引則忽略）
+void game_spawn_squad_slot(Game *g, int slot)
+{
+    if (slot < 0 || slot >= NUM_SPAWN_BUTTONS) return;
+    if (g->squad[slot] < 0) return; // 空位
+    game_spawnUnit(g, (UnitType)g->squad[slot], 1);
 }
 
 // ===== 工作貓升級 =====

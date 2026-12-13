@@ -26,6 +26,7 @@
 // ===== 枚舉 =====
 typedef enum {
     STATE_LEVEL_SELECT,  // 關卡選擇畫面
+    STATE_SQUAD,         // 編隊選擇畫面
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
@@ -105,6 +106,11 @@ typedef struct {
     int   workerLevel;         // 工作貓升級等級（越高收入越快）
     int   enemySpawnCount;     // 敵方累計出怪次數（供強敵輪替用）
     int   maxEnemies;          // 本關存活的敵方單位上限
+
+    // --- 編隊（出擊按鈕只顯示編隊中的貓；-1 = 空位）---
+    int   squad[NUM_SPAWN_BUTTONS]; // 10 個上場位置存的 UnitType
+    int   squadBrowse;         // 編隊畫面：下半部目前瀏覽的貓咪索引（0～9）
+    int   squadSlot;           // 編隊畫面：上半部選取的編隊位置（0～9）
 } Game;
 
 // ===== 函式原型 =====
@@ -127,11 +133,27 @@ bool game_upgrade_worker(Game *g);            // 嘗試升級工作貓，回傳�
 float game_income_rate(const Game *g);        // 目前被動收入（金錢/秒）
 int  game_enemy_count(const Game *g);         // 存活的敵方單位數
 
+// --- 編隊（game.c）---
+UnitType game_cat_type(int i);        // 第 i 隻貓咪的類型（0～9）
+int  game_num_cats(void);             // 貓咪總數
+void game_goto_squad(Game *g);        // 進入編隊選擇畫面
+void game_squad_reset(Game *g);       // 重設為預設編隊（10 隻全上場）
+void game_squad_select_slot(Game *g, int slot); // 選取要替換的編隊位置
+void game_squad_add(Game *g, UnitType type);    // 把目前瀏覽的貓放入選取位置
+void game_squad_browse_move(Game *g, int delta);// 左右切換瀏覽的貓咪
+void game_spawn_squad_slot(Game *g, int slot);  // 出擊編隊第 slot 格的貓
+
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
-int  spawn_button_hit(float mx, float my);  // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
+int  spawn_button_hit(const Game *g, float mx, float my); // 點到哪個出擊按鈕？回傳編隊中的 UnitType，無則 -1
 int  level_button_hit(float mx, float my);  // 點到哪個關卡按鈕？回傳關卡索引，無則 -1
 int  worker_button_hit(float mx, float my); // 點到工作貓升級按鈕？回傳 1，無則 -1
+int  squad_enter_button_hit(float mx, float my); // 關卡選擇畫面的「編隊選擇」按鈕？回傳 1，無則 -1
+int  squad_slot_hit(float mx, float my);    // 編隊畫面：點到哪個編隊位置？回傳 0～9，無則 -1
+int  squad_browse_hit(float mx, float my);  // 編隊畫面：點到下半部瀏覽卡？回傳 1，無則 -1
+int  squad_confirm_hit(float mx, float my); // 編隊畫面：點到「確定」？回傳 1，無則 -1
+int  squad_reset_hit(float mx, float my);   // 編隊畫面：點到「重置」？回傳 1，無則 -1
+int  squad_arrow_hit(float mx, float my);   // 編隊畫面：點到左/右箭頭？回傳 -1（左）、+1（右）、0（無）
 void audio_init(void);
 void audio_play_hit(void);
 
