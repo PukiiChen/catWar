@@ -1,6 +1,7 @@
 # 編譯產物
 *.o
 *.obj
+*.d
 *.exe
 build/
 bin/
