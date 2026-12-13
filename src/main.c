@@ -130,6 +130,8 @@ int main(void)
                 int type = spawn_button_hit(GetMouseX(), GetMouseY(), &game);
                 if (type >= 0)
                     game_spawnUnit(&game, (UnitType)type, 1);
+                else if (worker_button_hit(GetMouseX(), GetMouseY()) >= 0)
+                    game_upgrade_worker(&game); // 左下角：升級工作貓
             }
             // 鍵盤快捷鍵 [1][2][3]：對應目前 loadout 的前三隻
             if (IsKeyPressed(KEY_ONE)   && game.loadoutCount > 0) game_spawnUnit(&game, game.loadout[0], 1);

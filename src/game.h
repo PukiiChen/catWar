@@ -14,12 +14,14 @@
 #define BASE_X_PLAYER  1180.0f  // 玩家基地 X（右側）
 #define BASE_X_ENEMY    100.0f  // 敵方基地 X（左側）
 
-// ===== UI 出擊按鈕（下方選擇角色）=====
-#define NUM_SPAWN_BUTTONS 3
-#define BUTTON_W 170
-#define BUTTON_H 70
-#define BUTTON_GAP 30
-#define BUTTON_Y (SCREEN_HEIGHT - BUTTON_H - 20)
+// ===== UI 出擊按鈕（下方選擇角色，分兩列、每列 5 個）=====
+#define NUM_SPAWN_BUTTONS 10
+#define BUTTON_W 150
+#define BUTTON_H 56
+#define BUTTON_GAP 12      // 同列按鈕的水平間距
+#define BUTTON_ROW_GAP 8   // 兩列之間的垂直間距
+#define BUTTON_COLS 5      // 每列 5 個
+#define BUTTON_Y (SCREEN_HEIGHT - 12 - BUTTON_H * 2 - BUTTON_ROW_GAP) // 上列 Y
 
 // 同陣營單位之間的最小間距（避免完全重疊、形成排隊）
 #define UNIT_SPACING 26.0f
@@ -103,6 +105,28 @@ typedef struct {
     int healPower;         // 補血量（僅補血單位使用）
     bool isAttacking;      // 目前是否處於攻擊狀態
     bool alive;            // 是否存活
+
+    // --- 特殊攻擊效果（依貓咪種類設定，見 unit.c）---
+    float slowChance;      // 命中時「緩速」機率（0～1）
+    float slowDuration;    // 緩速持續秒數（期間速度強制變為 1）
+    float freezeChance;    // 命中時「停止」機率（0～1）
+    float freezeDuration;  // 停止持續秒數（期間無法移動）
+    float knockChance;     // 命中時「擊飛」機率（0～1）
+    bool  isAoe;           // 範圍攻擊：一次攻擊範圍內所有敵人
+
+    // --- 2 段攻擊（連擊貓：攻擊瞬間與 0.15 秒後各 hit 一次）---
+    float hit2Delay;       // 第二段命中延遲秒數（0 = 一般單段攻擊）
+    float hit2Timer;       // 執行期倒數：第二段還差幾秒（0 = 無待定第二段）
+    int   hit2Target;      // 第二段目標：units[] 索引，-1 = 打基地
+
+    // --- 狀態計時器（被擊中時套用，隨時間遞減）---
+    float slowTimer;       // 剩餘緩速時間（0 = 正常）
+    float freezeTimer;     // 剩餘停止時間（0 = 正常）
+
+    // --- 擊飛狀態（在空中時：無法攻擊、被其他人無視）---
+    float knockTimer;      // 剩餘擊飛時間（0 = 沒被擊飛）
+    float knockStartX;     // 擊飛起點的 X
+    float knockDist;       // 實際擊飛距離（帶正負號：正=往右、負=往左）
 } Unit;
 
 // 基地
@@ -115,6 +139,7 @@ typedef struct {
 // 遊戲整體狀態
 typedef struct {
     GameState state;
+    int level;                 // 目前關卡（0 起算）
     int money;                 // 工人貓（出擊資源）
     int maxMoney;
     Unit  units[MAX_UNITS];    // 所有單位

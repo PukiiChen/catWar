@@ -55,6 +55,17 @@ static int utf8_decode(const char *s, int *idx)
     return cp;
 }
 
+// 收集字串中的非 ASCII codepoint（供 LoadFontEx 載入）
+static void collect_cps(const char *s, int *cps, int *n)
+{
+    int idx = 0;
+    while (s[idx] != '\0')
+    {
+        int cp = utf8_decode(s, &idx);
+        if (cp > 127 && *n < 512) cps[(*n)++] = cp;
+    }
+}
+
 static void init_font(void)
 {
     static bool tried = false;
@@ -67,14 +78,11 @@ static void init_font(void)
     for (int c = 32; c <= 126; c++) cps[n++] = c;
 
     for (unsigned t = 0; t < sizeof(ui_texts) / sizeof(ui_texts[0]); t++)
-    {
-        int idx = 0;
-        while (ui_texts[t][idx] != '\0')
-        {
-            int cp = utf8_decode(ui_texts[t], &idx);
-            if (cp > 127 && n < 512) cps[n++] = cp; // 只收集非 ASCII
-        }
-    }
+        collect_cps(ui_texts[t], cps, &n);
+
+    // 關卡說明文字（定義在 game.c）也要收集，否則中文字會缺字
+    for (int lv = 0; lv < game_num_levels(); lv++)
+        collect_cps(game_level_desc(lv), cps, &n);
 
     const char *paths[] = {
         "assets/font.ttf",                     // 自帶字型（優先）
@@ -116,6 +124,7 @@ static Color unit_color(UnitType type)
         case UNIT_CAT_RANGED: return (Color){ 250, 230, 180, 255 }; // 奶白
         case UNIT_CAT_HEALER: return (Color){ 140, 225, 150, 255 }; // 補血綠
         case UNIT_ENEMY:      return (Color){ 120, 120, 140, 255 }; // 灰紫
+        case UNIT_ENEMY_STRONG: return (Color){ 140,  40,  60, 255 }; // 深紅（強敵）
     }
     return GRAY;
 }
@@ -235,6 +244,20 @@ static void draw_unit(const Unit *u)
     if (u->isAttacking)
         DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
 
+    // 特殊效果提示：緩速＝藍框、停止＝淺藍粗框
+    if (u->slowTimer > 0.0f)
+        DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, BLUE);
+    if (u->freezeTimer > 0.0f)
+        DrawRectangleLines((int)body.x - 4, (int)body.y - 4, w + 8, h + 8, SKYBLUE);
+
+    // 擊飛中：橘色框＋地面影子（標示落點）
+    if (u->knockTimer > 0.0f)
+    {
+        DrawRectangleLines((int)body.x - 3, (int)body.y - 3, w + 6, h + 6, ORANGE);
+        DrawRectangle((int)u->x - 12, (int)GROUND_Y - 3, 24, 4,
+                      (Color){ 0, 0, 0, 70 });
+    }
+
     // 血量條
     float ratio = (float)u->hp / u->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
@@ -286,13 +309,16 @@ static const char* unit_name(UnitType type)
     }
 }
 
-// 第 i 個按鈕的矩形（水平置中排列）
+// 第 i 個按鈕的矩形（分兩列、每列 5 個，水平置中排列）
 static Rectangle spawn_button_rect(int i)
 {
-    float totalW = NUM_SPAWN_BUTTONS * BUTTON_W + (NUM_SPAWN_BUTTONS - 1) * BUTTON_GAP;
+    int col = i % BUTTON_COLS;   // 第幾行（0～4）
+    int row = i / BUTTON_COLS;   // 第幾列（0～1）
+    float totalW = BUTTON_COLS * BUTTON_W + (BUTTON_COLS - 1) * BUTTON_GAP;
     float startX = (SCREEN_WIDTH - totalW) / 2.0f;
-    float x = startX + i * (BUTTON_W + BUTTON_GAP);
-    Rectangle r = { x, (float)BUTTON_Y, BUTTON_W, BUTTON_H };
+    float x = startX + col * (BUTTON_W + BUTTON_GAP);
+    float y = (float)BUTTON_Y + row * (BUTTON_H + BUTTON_ROW_GAP);
+    Rectangle r = { x, y, (float)BUTTON_W, (float)BUTTON_H };
     return r;
 }
 
@@ -346,12 +372,19 @@ static void draw_spawn_buttons(const Game *g)
         draw_text(unit_name(ut), (int)(r.x + 64), (int)(r.y + 12), 20,
                   enabled ? RAYWHITE : GRAY);
 
-        // 費用（右側；買不起顯示紅色）
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%d", cost);
-        Color costColor = affordable ? GOLD : (Color){ 220, 90, 90, 255 };
-        int cw = measure_text(buf, 18);
-        draw_text(buf, (int)(r.x + r.width - cw - 12), (int)(r.y + 14), 18, costColor);
+            // 費用（名稱下方；買不起顯示紅色）
+            char buf[32];
+            snprintf(buf, sizeof(buf), "%d", cost);
+            Color costColor = affordable ? GOLD : (Color){ 220, 90, 90, 255 };
+            draw_text(buf, (int)(r.x + 46), (int)(r.y + 32), 14, costColor);
+        }
+        else
+        {
+            // 空位：置中的灰色「空位」
+            int tw = measure_text("空位", 16);
+            draw_text("空位", (int)(r.x + (r.width - tw) / 2.0f),
+                      (int)(r.y + (BUTTON_H - 16) / 2.0f), 16, GRAY);
+        }
     }
 
     // 「錢不夠！」提示：出擊被拒絕後短暫顯示在按鈕列上方置中
@@ -833,8 +866,9 @@ void game_render(const Game *g)
     int mw = measure_text(buf, 24);
     draw_text(buf, SCREEN_WIDTH - mw - 20, 10, 24, GOLD);
 
-    // 下方出擊按鈕（選擇角色）
+    // 下方出擊按鈕（選擇角色）與左下角工作貓升級按鈕
     draw_spawn_buttons(g);
+    draw_worker_button(g);
 
     // 特殊事件橫幅（B）：觸發後顯示 3 秒
     if (g->eventBannerTime > 0.0f && g->activeEvent >= 0)

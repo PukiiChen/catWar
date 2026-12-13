@@ -329,10 +329,30 @@ static void update_unit(Game *g, Unit *u, float dt)
         engaged = true;
         if (u->cooldownTimer <= 0.0f)
         {
-            target->hp -= u->attack;
+            if (u->isAoe)
+            {
+                // 範圍攻擊：一次攻擊「範圍內所有」敵方單位
+                for (int i = 0; i < MAX_UNITS; i++)
+                {
+                    Unit *e = &g->units[i];
+                    if (!e->alive || e->direction == u->direction) continue;
+                    if (e->knockTimer > 0.0f) continue; // 擊飛中的單位被無視
+                    if (fabsf(e->x - u->x) > u->range) continue;
+                    hit_unit(g, u, e);
+                }
+            }
+            else
+            {
+                hit_unit(g, u, target);
+                // 2 段攻擊：登記 0.15 秒後的第二段命中（記住目標索引）
+                if (u->hit2Delay > 0.0f)
+                {
+                    u->hit2Timer  = u->hit2Delay;
+                    u->hit2Target = (int)(target - g->units);
+                }
+            }
             u->cooldownTimer = u->cooldown;
             audio_play_hit();
-            if (target->hp <= 0) target->alive = false;
         }
     }
     else if (baseDist <= u->range)
@@ -342,6 +362,12 @@ static void update_unit(Game *g, Unit *u, float dt)
         if (u->cooldownTimer <= 0.0f)
         {
             enemyBase->hp -= u->attack;
+            // 2 段攻擊：登記 0.15 秒後的第二段（打基地，目標索引 -1）
+            if (u->hit2Delay > 0.0f)
+            {
+                u->hit2Timer  = u->hit2Delay;
+                u->hit2Target = -1;
+            }
             u->cooldownTimer = u->cooldown;
             audio_play_hit();
             // 我方損傷敵方基地可獲得金錢
