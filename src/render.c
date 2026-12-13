@@ -304,8 +304,8 @@ static UnitType button_type(int i)
     switch (i)
     {
         case 0: return UNIT_CAT_BASIC;
-        case 1: return UNIT_CAT_TANK;
-        case 2: return UNIT_CAT_RANGED;
+        case 1: return UNIT_CAT_RANGED;
+        case 2: return UNIT_CAT_TANK;
     }
     return UNIT_ENEMY;
 }

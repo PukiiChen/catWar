@@ -28,8 +28,8 @@ int main(void)
             }
             // 鍵盤快捷鍵（保留當備用）
             if (IsKeyPressed(KEY_ONE)) game_spawnUnit(&game, UNIT_CAT_BASIC, 1);
-            if (IsKeyPressed(KEY_TWO)) game_spawnUnit(&game, UNIT_CAT_TANK, 1);
-            if (IsKeyPressed(KEY_THREE)) game_spawnUnit(&game, UNIT_CAT_RANGED, 1);
+            if (IsKeyPressed(KEY_TWO)) game_spawnUnit(&game, UNIT_CAT_RANGED, 1);
+            if (IsKeyPressed(KEY_THREE)) game_spawnUnit(&game, UNIT_CAT_TANK, 1);
         }
 
         // 重新開始
