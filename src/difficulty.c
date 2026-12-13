@@ -18,7 +18,7 @@ static float rand01(void)
 //  - eventInterval 控制特殊波次頻率（0=不觸發）。
 static const DifficultyConfig configs[NUM_DIFFICULTIES] = {
     // name       hp   atk  spd  intv  jit  floor inc  start ramp   min max  heal  rush evInt evJit
-    { "簡單",    0.6f, 0.5f, 0.85f, 5.0f, 1.0f, 0.80f, 1.30f, 300, 0.003f, 0, 1, 0.00f, 0.00f, 0.0f, 0.0f },
+    { "簡單",    0.4f, 0.3f, 0.70f, 7.0f, 1.0f, 0.90f, 1.50f, 400, 0.002f, 0, 1, 0.00f, 0.00f, 0.0f, 0.0f },
     { "普通",    1.0f, 1.0f, 1.00f, 3.5f, 0.8f, 0.65f, 1.00f, 200, 0.006f, 0, 2, 0.05f, 0.00f, 45.0f, 10.0f },
     { "困難",    1.4f, 1.3f, 1.05f, 2.8f, 0.7f, 0.60f, 0.90f, 180, 0.008f, 1, 3, 0.08f, 0.08f, 35.0f, 8.0f },
     { "極限",    1.8f, 1.6f, 1.10f, 2.2f, 0.6f, 0.60f, 0.85f, 160, 0.010f, 2, 4, 0.10f, 0.10f, 28.0f, 7.0f },
