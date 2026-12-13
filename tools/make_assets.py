@@ -331,7 +331,36 @@ def make_unit_sheet(kind):
 
 
 # ===== 基地（96x144，底部为锚点）=====
+def _base_from_photo(src, w=96, h=144):
+    """塔照片去背裁切 -> 縮放置中(底部錨點) -> 像素化+量化，符合 Y2K 風格。"""
+    img = Image.open(src).convert("RGBA")
+    bbox = img.split()[-1].getbbox()
+    if bbox:
+        img = img.crop(bbox)
+    iw, ih = img.size
+    s = min(w / iw, h / ih)
+    nw, nh = max(1, int(iw * s)), max(1, int(ih * s))
+    img = img.resize((nw, nh), Image.LANCZOS)
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    canvas.paste(img, ((w - nw) // 2, h - nh), img)
+    # 像素化: 縮小 2 倍 -> NEAREST 放大 -> 色盤量化
+    small = canvas.resize((w // 2, h // 2), Image.LANCZOS)
+    canvas = small.resize((w, h), Image.NEAREST)
+    rgb = canvas.convert("RGB").quantize(colors=48, method=Image.MEDIANCUT,
+                                         dither=Image.Dither.NONE).convert("RGB")
+    out = Image.new("RGBA", (w, h))
+    out.paste(rgb, (0, 0))
+    out.putalpha(canvas.split()[-1])
+    c = C(w, h)
+    c.im = out
+    c.px = out.load()
+    return c
+
+
 def make_base_player():
+    src = os.path.join(os.path.dirname(__file__), "tower_player_src.png")
+    if os.path.exists(src):
+        return _base_from_photo(src)
     c = C(96, 144)
     wall, trim = (0xE8, 0xF0, 0xFA), (0x46, 0x88, 0xD8)
     roof, roof_hi, roof_dk = (0x3A, 0x6A, 0xD8), (0x5A, 0x8A, 0xE8), (0x2A, 0x4A, 0xA8)
@@ -393,6 +422,9 @@ def make_base_player():
 
 
 def make_base_enemy():
+    src = os.path.join(os.path.dirname(__file__), "tower_enemy_src.png")
+    if os.path.exists(src):
+        return _base_from_photo(src)
     c = C(96, 144)
     wall, trim = (0x4A, 0x3A, 0x6E), (0x2A, 0x20, 0x48)
     stone, stone_dk = (0x3A, 0x30, 0x50), (0x2A, 0x20, 0x40)
