@@ -14,6 +14,7 @@
 #define KNOCK_DURATION     0.8f   // 擊飛飛行總時間（秒）
 #define KNOCKBACK_DIST   100.0f   // 擊飛水平距離
 #define KNOCK_ANGLE_DEG   15.0f   // 擊飛拋射角度（離地仰角）
+#define FINAL_PHASE_HP    0.20f   // 敵方基地血量低於 20% 時停止出怪（最終階段，避免死結）
 
 // 陣營判斷：敵方類型（基礎 + 強敵）視為同一陣營
 static bool is_enemy_type(UnitType t)
@@ -42,6 +43,7 @@ void game_init(Game *g, Difficulty diff)
     g->denyTimer = 0.0f;
     g->enemySpawnTimer = -GRACE_TIME;  // 開場緩衝
     g->enemySpawnInterval = difficulty_next_interval(diff, 0.0f);
+    g->enemySpawningStopped = false;
 
     // 特殊事件排程（B）
     g->eventTimer = 0.0f;
@@ -534,8 +536,17 @@ void game_update(Game *g, float dt)
     }
 
     // 敵方自動出怪（依難度排程：強度與間隔隨時間變化，不固定）
+    // 最終階段：敵方基地血量低於閾值時停止出怪，讓玩家能收尾、避免死結
+    if (!g->enemySpawningStopped &&
+        g->enemyBase.hp <= g->enemyBase.maxHp * FINAL_PHASE_HP)
+    {
+        g->enemySpawningStopped = true;
+        g->activeEvent = EVENT_FINAL_PHASE;   // 借用事件橫幅顯示「最終階段」提示
+        g->eventBannerTime = 3.0f;
+    }
+
     g->enemySpawnTimer += dt;
-    if (g->enemySpawnTimer >= g->enemySpawnInterval)
+    if (!g->enemySpawningStopped && g->enemySpawnTimer >= g->enemySpawnInterval)
     {
         g->enemySpawnTimer = 0.0f;
 

@@ -36,6 +36,7 @@ static const char *const ui_texts[] = {
     "重新開始", "回主選單",
     // 特殊事件橫幅
     "突襲波次！", "精英來襲！", "補血增援！",
+    "敵方基地垂死！一口氣打爆它！",
     // 關卡敵人預覽（difficulty_enemy_preview 會組出這些字）
     "敵人：", "、", "～", "嘍", "強", "精英", "王",
     "補血貓", "突進兵", "特殊波次",
@@ -888,6 +889,7 @@ void game_render(const Game *g)
             case EVENT_RAID:      eventText = "突襲波次！"; break;
             case EVENT_ELITE:     eventText = "精英來襲！"; break;
             case EVENT_HEAL_WAVE: eventText = "補血增援！"; break;
+            case EVENT_FINAL_PHASE: eventText = "敵方基地垂死！一口氣打爆它！"; break;
         }
         int bw = measure_text(eventText, 34);
         int bx = (SCREEN_WIDTH - bw) / 2;

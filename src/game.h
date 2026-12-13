@@ -73,6 +73,7 @@ typedef enum {
     EVENT_RAID = 0,     // 突襲波次：短時間大量出怪
     EVENT_ELITE,        // 精英來襲：生成一隻高強度敵人（王/精英）
     EVENT_HEAL_WAVE,    // 補血增援：生成補血貓
+    EVENT_FINAL_PHASE,  // 最終階段：敵方基地垂死、停止出怪（僅顯示橫幅，非隨機事件）
 } EventType;
 
 // ===== 難度（五關，選單可選）=====
@@ -160,6 +161,7 @@ typedef struct {
     Base  enemyBase;
     float enemySpawnTimer;     // 敵方出怪計時器
     float enemySpawnInterval;  // 敵方出怪間隔（秒）
+    bool  enemySpawningStopped;// 敵方基地垂死時停止出怪（最終階段，讓玩家能收尾）
     float incomeAccrue;        // 金錢累積器（被動收入用）
     Difficulty difficulty;     // 目前難度
     Difficulty menuDiff;       // 關卡選擇畫面目前游標選到的難度（左右切換）
