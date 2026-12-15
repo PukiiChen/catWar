@@ -15,6 +15,7 @@
 #define KNOCKBACK_DIST   100.0f   // 擊飛水平距離
 #define KNOCK_ANGLE_DEG   15.0f   // 擊飛拋射角度（離地仰角）
 #define FINAL_PHASE_HP    0.20f   // 敵方基地血量低於 20% 時停止出怪（最終階段，避免死結）
+#define SPAWN_BEHIND_BASE 50.0f   // 出生點：自家基地「後方」50 處（基地背對戰場那一側）
 
 static void game_on_victory(Game *g); // 前置宣告：勝利結算（發獎勵、標記通關）
 
@@ -133,7 +134,7 @@ void game_spawnEnemyBehavior(Game *g, UnitType type, EnemyTier tier, UnitBehavio
     Unit *u = &g->units[slot];
     // 出生點加微小隨機偏移：避免同一幀生成多隻（如突襲波次）時全部疊在同一座標，
     // 導致排隊邏輯（只擋「嚴格在前」的友軍）無法拉開、整團黏住。
-    float x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);
+    float x = g->enemyBase.x - SPAWN_BEHIND_BASE + (float)(rand() % 17 - 8);
     unit_init(u, type, 1, x, GROUND_Y);  // 往右移動
 
     // 只有基礎敵人才套用強度分級與難度倍率；
@@ -223,12 +224,12 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     if (slot < 0) return; // 已達單位上限
 
     Unit *u = &g->units[slot];
-    // 我方基地在右側→往前(左)生成、往左走；敵方基地在左側→往前(右)生成、往右走
+    // 我方基地在右側→從基地後方(更右)生成、往左走；敵方基地在左側→從基地後方(更左)生成、往右走
     float x, dir;
     // 出生點加微小隨機偏移：避免同一幀生成多隻時全部疊在同一座標，
     // 導致排隊邏輯（只擋「嚴格在前」的友軍）無法拉開、整團黏住。
-    if (side == 1) { x = g->playerBase.x - 60.0f + (float)(rand() % 17 - 8); dir = -1; }
-    else           { x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);  dir = 1; }
+    if (side == 1) { x = g->playerBase.x + SPAWN_BEHIND_BASE + (float)(rand() % 17 - 8); dir = -1; }
+    else           { x = g->enemyBase.x - SPAWN_BEHIND_BASE + (float)(rand() % 17 - 8);  dir = 1; }
     unit_init(u, type, dir, x, GROUND_Y);
 
     // 我方貓咪：套用該貓目前的等級加成（HP／攻擊固定增加，每隻貓數值不同，見 unit.c）
