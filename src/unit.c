@@ -162,30 +162,58 @@ int unit_cost(UnitType type)
     return tmp.cost;
 }
 
-// ===== 貓咪等級加成 =====
-// 每升 1 級的固定加成數值。想調整升級強度，改這兩行就好！
-#define healthPerLevel 20   // 每升 1 級，HP 多 +20
-#define attackPerLevel 2    // 每升 1 級，攻擊多 +2（補血貓不適用）
+// ===== 貓咪等級加成（固定數值，每隻貓不同）=====
+// 每升 1 級「固定增加」的數值，想調整平衡直接改這裡。
+// 索引＝UnitType（用列舉值當索引，不怕順序寫錯）。
+// 原則：血厚的貓 HP 加得多、輸出貓攻擊加得多；補血貓攻擊加 0（本來就不攻擊）。
+static const int healthPerLevel[NUM_PLAYER_CATS] = {
+    [UNIT_CAT_BASIC]  = 8,    // 基本貓：均衡
+    [UNIT_CAT_TANK]   = 18,   // 坦克貓：血厚，HP 加最多
+    [UNIT_CAT_RANGED] = 6,    // 遠程貓：血薄，HP 加少
+    [UNIT_CAT_HEALER] = 8,    // 補血貓：只吃 HP 加成
+    [UNIT_CAT_BATTLE] = 12,   // 戰鬥貓：中量
+    [UNIT_CAT_SLOW]   = 10,   // 冰凍貓
+    [UNIT_CAT_FREEZE] = 8,    // 雷擊貓
+    [UNIT_CAT_KNOCK]  = 10,   // 擊飛貓
+    [UNIT_CAT_HEAVY]  = 30,   // 巨無霸貓：HP 加最多
+    [UNIT_CAT_AOE]    = 10,   // 砲擊貓
+    [UNIT_CAT_WIND]   = 12,   // 風暴貓
+    [UNIT_CAT_DOUBLE] = 10,   // 連擊貓
+};
 
-// 依等級增加 HP 與攻擊（固定數值）：1 級＝原始數值，之後每級固定
-// +healthPerLevel／+attackPerLevel。例：3 級＝原始 HP +2×healthPerLevel。
-// 補血貓不攻擊（攻擊固定 0），只吃 HP 加成。
+static const int attackPerLevel[NUM_PLAYER_CATS] = {
+    [UNIT_CAT_BASIC]  = 2,    // 基本貓
+    [UNIT_CAT_TANK]   = 1,    // 坦克貓：本來攻擊就低，加少
+    [UNIT_CAT_RANGED] = 2,    // 遠程貓
+    [UNIT_CAT_HEALER] = 0,    // 補血貓：不攻擊，加 0
+    [UNIT_CAT_BATTLE] = 3,    // 戰鬥貓：攻擊加最多之一
+    [UNIT_CAT_SLOW]   = 2,    // 冰凍貓
+    [UNIT_CAT_FREEZE] = 2,    // 雷擊貓
+    [UNIT_CAT_KNOCK]  = 2,    // 擊飛貓
+    [UNIT_CAT_HEAVY]  = 5,    // 巨無霸貓：攻擊加最多
+    [UNIT_CAT_AOE]    = 3,    // 砲擊貓
+    [UNIT_CAT_WIND]   = 3,    // 風暴貓
+    [UNIT_CAT_DOUBLE] = 2,    // 連擊貓（每段都吃加成，實際輸出 ×2）
+};
+
+// 取得某隻貓「每級固定加成」的 HP／攻擊（供升級畫面預覽顯示）
+void unit_level_bonus(UnitType type, int *hpPer, int *atkPer)
+{
+    *hpPer = healthPerLevel[type];
+    *atkPer = attackPerLevel[type];
+}
+
+// 依等級增加 HP 與攻擊（固定數值）：1 級＝原始數值，之後每級 +healthPerLevel／attackPerLevel。
+// 例：基本貓 3 級 = HP 100 + 2×8 = 116、攻擊 10 + 2×2 = 14。
+// 補血貓攻擊加 0，所以只吃到 HP 加成。
 // 注意：呼叫端要在 unit_init() 之後才呼叫，否則會被 unit_init 內的 hp 重設蓋掉。
 void unit_apply_level(Unit *u, int level)
 {
     if (level < 1) level = 1;
     if (level > CAT_MAX_LEVEL) level = CAT_MAX_LEVEL;
 
-    int steps = level - 1;                    // 比 1 級多升了幾級
-    u->maxHp += steps * healthPerLevel;
-    if (u->behavior != BEHAVIOR_HEALER)       // 補血貓不攻擊，只吃 HP 加成
-        u->attack += steps * attackPerLevel;
+    int steps = level - 1;   // 升了幾級（1 級＝0 級加成）
+    u->maxHp  += steps * healthPerLevel[u->type];
+    u->attack += steps * attackPerLevel[u->type];
     u->hp = u->maxHp;   // 升級後以滿血出生
-}
-
-// 取得每級固定加成值（供升級畫面顯示說明、計算預覽數值）。
-void unit_level_bonus_per(int *hpPer, int *atkPer)
-{
-    *hpPer = healthPerLevel;
-    *atkPer = attackPerLevel;
 }

@@ -40,7 +40,8 @@
 
 // ===== 貓咪等級（共用經驗池升級）=====
 // 勝利獲得經驗存入共用經驗池；在主選單「升級」畫面花經驗幫每隻貓升級。
-// 每升 1 級：HP 與攻擊各加固定數值（數值在 unit.c 的 healthPerLevel／attackPerLevel 調整）。
+// 每升 1 級：HP 與攻擊各加「固定數值」，每隻貓數值不同（見 unit.c 的
+// healthPerLevel／attackPerLevel 表，想調整直接改那兩張表）。
 #define CAT_MAX_LEVEL      10      // 每隻貓最高 10 級
 #define CAT_LEVEL_BASE_COST 25     // 升下一級費用 = CAT_LEVEL_BASE_COST × 目前等級
 
@@ -230,7 +231,7 @@ int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯�
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier); // 依強度分級設定敵方屬性（character 分支可細化）
 void unit_apply_behavior(Unit *u, UnitBehavior beh); // 套用行為修正（補血/突進）
 void unit_apply_level(Unit *u, int level);         // 依貓咪等級增加 HP／攻擊（固定數值，見 unit.c）
-void unit_level_bonus_per(int *hpPer, int *atkPer); // 取得每級固定加成值（供 UI 顯示）
+void unit_level_bonus(UnitType type, int *hpPer, int *atkPer); // 取得每級固定加成（供 UI 預覽）
 
 // --- 遊戲邏輯（game.c）---
 void game_init(Game *g, Difficulty diff);
