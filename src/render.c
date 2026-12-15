@@ -22,7 +22,16 @@ static const char *const ui_texts[] = {
     // 主選單
     "貓咪大戰爭", "選擇角色", "開始遊戲", "挑好貓咪、選個關卡，出發！",
     // 角色選擇畫面
-    "角色選擇", "最多選 5 隻出擊貓咪", "已選", "完成", "Esc 返回", "點擊卡片選／取消", "費用",
+    "角色選擇", "最多選 5 隻出擊貓咪", "已選", "完成", "Esc 返回", "點擊卡片查看詳情", "費用",
+    // 角色選擇：詳細面板（數值＋特殊技能＋加入／退出隊伍）
+    "屬性", "血量", "攻擊", "速度", "射程", "間隔", "特殊技能", "無",
+    "緩速：%d%% 機率，持續 %.0f 秒",
+    "暫停：%d%% 機率，持續 %.0f 秒",
+    "擊飛：%d%% 機率，擊飛距離 100",
+    "範圍傷害：一次攻擊範圍內所有敵人",
+    "連擊：%.2f 秒後追加第 2 段攻擊",
+    "治療：每次回復友軍 %d 點生命",
+    "加入隊伍", "退出隊伍", "未解鎖",
     // 關卡（難度）選擇畫面
     "關卡選擇", "用左右箭頭切換關卡", "上一頁",
     "簡單", "普通", "困難", "極限", "噩夢",
@@ -668,6 +677,30 @@ static Rectangle done_button_rect(void)
     return r;
 }
 
+// ===== 角色選擇：詳細面板（點擊卡片開啟的模態視窗） =====
+
+#define DETAIL_PANEL_W 800
+#define DETAIL_PANEL_H 424
+#define DETAIL_PANEL_Y 118
+#define TEAM_BTN_W 300
+#define TEAM_BTN_H 58
+
+// 詳細面板矩形（水平置中）
+static Rectangle detail_panel_rect(void)
+{
+    return (Rectangle){ (SCREEN_WIDTH - DETAIL_PANEL_W) / 2.0f, (float)DETAIL_PANEL_Y,
+                        (float)DETAIL_PANEL_W, (float)DETAIL_PANEL_H };
+}
+
+// 「加入／退出隊伍」按鈕矩形（面板底部）
+static Rectangle team_button_rect(void)
+{
+    Rectangle p = detail_panel_rect();
+    return (Rectangle){ p.x + (p.width - TEAM_BTN_W) / 2.0f,
+                        p.y + p.height - TEAM_BTN_H - 22.0f,
+                        (float)TEAM_BTN_W, (float)TEAM_BTN_H };
+}
+
 // ===== 關卡（難度）選擇畫面：輪播式選關（左右箭頭切換） =====
 
 #define DIFF_CARD_W   720
@@ -784,6 +817,139 @@ static void draw_menu(const Game *g)
     }
 }
 
+// ===== 角色選擇：詳細面板 =====
+
+// 繪製一行數值：左側標籤、右側數值（右對齊）
+static void draw_stat_row(float x, float y, float w, const char *label, const char *value)
+{
+    draw_text(label, (int)x, (int)y, 19, (Color){ 150, 150, 175, 255 });
+    int vw = measure_text(value, 19);
+    draw_text(value, (int)(x + w - vw), (int)y, 19, RAYWHITE);
+}
+
+// 繪製貓咪詳細面板（模態）：貓臉＋名稱＋屬性數值＋特殊技能＋加入／退出隊伍按鈕。
+// 由 g->catDetail 控制開關（>=0 時顯示對應索引的貓）。
+static void draw_cat_detail(const Game *g)
+{
+    int idx = g->catDetail;
+    if (idx < 0 || idx >= NUM_PLAYER_CATS) return;
+    UnitType ct = (UnitType)idx;
+    Unit st = unit_stats_preview(ct);
+    bool unlocked = g->catUnlocked[idx];
+    bool picked = g->catPicked[idx];
+    Vector2 mouse = GetMousePosition();
+
+    // 半透明背景（壓暗後方的卡片陣列）
+    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 20, 20, 30, 150 });
+
+    Rectangle p = detail_panel_rect();
+    DrawRectangleRec(p, (Color){ 42, 42, 62, 250 });
+    DrawRectangleLinesEx(p, 3, (Color){ 110, 110, 140, 255 });
+
+    // --- 左欄：貓臉＋名稱＋費用 ---
+    int faceCx = (int)(p.x + 165);
+    int faceCy = (int)(p.y + 140);
+    draw_cat_face(ct, faceCx, faceCy, 160);
+    if (!unlocked)
+    {
+        // 未解鎖：臉上加暗色遮罩（頭部圓＋耳朵的範圍）
+        DrawRectangle(faceCx - 82, faceCy - 96, 164, 180, (Color){ 20, 20, 30, 170 });
+    }
+    const char *name = unit_name(ct);
+    int nw = measure_text(name, 30);
+    draw_text(name, faceCx - nw / 2, (int)(p.y + 245), 30, RAYWHITE);
+
+    char buf[64];
+    snprintf(buf, sizeof(buf), "費用 %d", st.cost);
+    int cw2 = measure_text(buf, 20);
+    draw_text(buf, faceCx - cw2 / 2, (int)(p.y + 290), 20, GOLD);
+
+    // --- 右欄：屬性數值 ---
+    float rx = p.x + 320;          // 右欄起始 x
+    float rw = p.width - 352;      // 右欄寬度
+    draw_text("屬性", (int)rx, (int)(p.y + 22), 21, (Color){ 150, 150, 175, 255 });
+
+    float sy = p.y + 56;           // 數值列起始 y
+    const float rowH = 30;
+    snprintf(buf, sizeof(buf), "%d", st.maxHp);
+    draw_stat_row(rx, sy,               rw, "血量", buf);
+    snprintf(buf, sizeof(buf), "%d", st.attack);
+    draw_stat_row(rx, sy + rowH,        rw, "攻擊", buf);
+    snprintf(buf, sizeof(buf), "%.0f", st.speed);
+    draw_stat_row(rx, sy + rowH * 2,    rw, "速度", buf);
+    snprintf(buf, sizeof(buf), "%.0f", st.range);
+    draw_stat_row(rx, sy + rowH * 3,    rw, "射程", buf);
+    snprintf(buf, sizeof(buf), "%.1f 秒", st.cooldown);
+    draw_stat_row(rx, sy + rowH * 4,    rw, "間隔", buf);
+
+    // --- 右欄：特殊技能 ---
+    float ky = sy + rowH * 5 + 14;
+    draw_text("特殊技能", (int)rx, (int)ky, 21, (Color){ 150, 150, 175, 255 });
+    ky += 32;
+    int skillCount = 0;
+    if (st.slowChance > 0.0f)
+    {
+        snprintf(buf, sizeof(buf), "緩速：%d%% 機率，持續 %.0f 秒",
+                 (int)(st.slowChance * 100.0f), st.slowDuration);
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 130, 200, 255, 255 });
+        ky += 26; skillCount++;
+    }
+    if (st.freezeChance > 0.0f)
+    {
+        snprintf(buf, sizeof(buf), "暫停：%d%% 機率，持續 %.0f 秒",
+                 (int)(st.freezeChance * 100.0f), st.freezeDuration);
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 180, 160, 255, 255 });
+        ky += 26; skillCount++;
+    }
+    if (st.knockChance > 0.0f)
+    {
+        snprintf(buf, sizeof(buf), "擊飛：%d%% 機率，擊飛距離 100",
+                 (int)(st.knockChance * 100.0f));
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 255, 200, 130, 255 });
+        ky += 26; skillCount++;
+    }
+    if (st.isAoe)
+    {
+        draw_text("範圍傷害：一次攻擊範圍內所有敵人", (int)rx, (int)ky, 18,
+                  (Color){ 255, 160, 160, 255 });
+        ky += 26; skillCount++;
+    }
+    if (st.hit2Delay > 0.0f)
+    {
+        snprintf(buf, sizeof(buf), "連擊：%.2f 秒後追加第 2 段攻擊", st.hit2Delay);
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 160, 255, 180, 255 });
+        ky += 26; skillCount++;
+    }
+    if (st.healPower > 0)
+    {
+        snprintf(buf, sizeof(buf), "治療：每次回復友軍 %d 點生命", st.healPower);
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 140, 255, 160, 255 });
+        ky += 26; skillCount++;
+    }
+    if (skillCount == 0)
+        draw_text("特殊技能：無", (int)rx, (int)ky, 18, (Color){ 130, 130, 155, 255 });
+
+    // --- 底部：加入／退出隊伍按鈕 ---
+    Rectangle tb = team_button_rect();
+    if (!unlocked)
+    {
+        // 未解鎖：灰色禁用狀態
+        DrawRectangleRec(tb, (Color){ 60, 60, 75, 235 });
+        DrawRectangleLinesEx(tb, 3, (Color){ 90, 90, 110, 255 });
+        const char *lockTxt = "未解鎖";
+        int lw3 = measure_text(lockTxt, 24);
+        draw_text(lockTxt, (int)(tb.x + tb.width / 2 - lw3 / 2),
+                  (int)(tb.y + tb.height / 2 - 14), 24, (Color){ 130, 130, 155, 255 });
+    }
+    else
+    {
+        const char *txt = picked ? "退出隊伍" : "加入隊伍";
+        Color accent = picked ? (Color){ 230, 120, 100, 255 }   // 退出隊伍：紅
+                              : (Color){ 120, 200, 140, 255 };  // 加入隊伍：綠
+        draw_hover_button(tb, txt, 26, accent, CheckCollisionPointRec(mouse, tb));
+    }
+}
+
 // 繪製角色選擇畫面（挑最多 10 隻貓 + 完成按鈕）
 static void draw_cat_select(const Game *g)
 {
@@ -876,9 +1042,16 @@ static void draw_cat_select(const Game *g)
     draw_hover_button(dr, "完成", 28, (Color){ 120, 200, 140, 255 }, doneHover);
 
     // 提示
-    const char *hint = "Esc 返回";
+    const char *hint = "點擊卡片查看詳情";
     int hw = measure_text(hint, 18);
-    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 648, 18, (Color){ 130, 130, 160, 255 });
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 630, 18, (Color){ 130, 130, 160, 255 });
+    const char *hint2 = "Esc 返回";
+    int hw2 = measure_text(hint2, 18);
+    draw_text(hint2, (SCREEN_WIDTH - hw2) / 2, 656, 18, (Color){ 130, 130, 160, 255 });
+
+    // 詳細面板（模態覆蓋在卡片陣列之上）
+    if (g->catDetail >= 0)
+        draw_cat_detail(g);
 }
 
 // 繪製關卡（難度）選擇畫面：中央大卡片 + 左右箭頭切換 + 開始／上一頁按鈕
@@ -1104,6 +1277,24 @@ int menu_done_hit(float mx, float my)
     if (CheckCollisionPointRec(p, done_button_rect()))
         return 0;
     return -1;
+}
+
+// 公開給 main.c：詳細面板開啟時，點到「加入／退出隊伍」按鈕？0=是, -1=否
+int menu_team_hit(float mx, float my)
+{
+    Vector2 p = { mx, my };
+    if (CheckCollisionPointRec(p, team_button_rect()))
+        return 0;
+    return -1;
+}
+
+// 公開給 main.c：詳細面板開啟時，點到面板外部（關閉面板）？1=是, 0=否
+int menu_detail_close_hit(float mx, float my)
+{
+    Vector2 p = { mx, my };
+    if (!CheckCollisionPointRec(p, detail_panel_rect()))
+        return 1;
+    return 0;
 }
 
 // 公開給 main.c：關卡畫面點到哪個箭頭？0=左, 1=右, 無則 -1

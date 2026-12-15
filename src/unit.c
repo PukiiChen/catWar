@@ -1,6 +1,7 @@
 // unit.c - 單位物件實作（物件設計）
 // 依單位類型設定屬性數值，並初始化單位。
 #include "game.h"
+#include <string.h>
 
 // 依類型設定單位的战斗屬性（血量、攻擊、速度、費用等）
 static void unit_set_stats(Unit *u, UnitType type)
@@ -160,4 +161,16 @@ int unit_cost(UnitType type)
     Unit tmp;
     unit_set_stats(&tmp, type);
     return tmp.cost;
+}
+
+// 取得某類型的完整數值樣本（供角色選擇詳細面板顯示，含特殊效果欄位）。
+// 回傳的 Unit 只含屬性數值，不具戰場狀態（alive/x/y 等未初始化）。
+Unit unit_stats_preview(UnitType type)
+{
+    Unit tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.type = type;
+    unit_set_stats(&tmp, type);
+    tmp.hp = tmp.maxHp;
+    return tmp;
 }

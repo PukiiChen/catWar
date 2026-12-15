@@ -13,6 +13,10 @@ int menu_main_hit(float mx, float my);
 int menu_cat_hit(float mx, float my);
 // 角色選擇畫面：點到「完成」按鈕？0=是, -1=否
 int menu_done_hit(float mx, float my);
+// 角色選擇：詳細面板開啟時，點到「加入／退出隊伍」按鈕？0=是, -1=否
+int menu_team_hit(float mx, float my);
+// 角色選擇：詳細面板開啟時，點到面板外部？1=是, 0=否
+int menu_detail_close_hit(float mx, float my);
 // 關卡選擇：點到哪個箭頭？0=左, 1=右, -1=無
 int menu_diff_arrow_hit(float mx, float my);
 // 關卡選擇：點到「開始遊戲」？0=是, -1=否
@@ -74,7 +78,10 @@ int main(void)
             {
                 int m = menu_main_hit(GetMouseX(), GetMouseY());
                 if (m == 0)
+                {
                     game.state = STATE_CAT_SELECT;
+                    game.catDetail = -1; // 每次進入角色選擇都關閉詳細面板
+                }
                 else if (m == 1)
                     game.state = STATE_DIFFICULTY;
                 else if (m == 2)
@@ -83,31 +90,51 @@ int main(void)
         }
         else if (game.state == STATE_CAT_SELECT)
         {
-            // 角色選擇：點卡片切換選取（最多 NUM_SPAWN_BUTTONS 隻）；按「完成」或 Esc 回主選單
+            // 角色選擇：點卡片開啟詳細面板；面板內「加入／退出隊伍」切換選取
+            // （最多 NUM_SPAWN_BUTTONS 隻）；按「完成」或 Esc 回主選單
             if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
+            {
+                if (game.catDetail >= 0) game.catDetail = -1; // 先關閉詳細面板
+                else game.state = STATE_MENU;
+            }
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
-                int c = menu_cat_hit(GetMouseX(), GetMouseY());
-                if (c >= 0 && game.catUnlocked[c]) // 未解鎖的貓不能選
+                int mx = GetMouseX(), my = GetMouseY();
+                if (game.catDetail >= 0)
                 {
-                    // 切換選取；已達上場上限（NUM_SPAWN_BUTTONS）且目前未選則忽略
-                    if (game.catPicked[c])
+                    // 面板開啟中：先檢查「加入／退出隊伍」按鈕，再檢查面板外點擊
+                    int c = game.catDetail;
+                    if (menu_team_hit(mx, my) >= 0 && game.catUnlocked[c])
                     {
-                        game.catPicked[c] = false;
+                        if (game.catPicked[c])
+                        {
+                            game.catPicked[c] = false;
+                        }
+                        else
+                        {
+                            int picked = 0;
+                            for (int i = 0; i < NUM_PLAYER_CATS; i++)
+                                if (game.catPicked[i]) picked++;
+                            if (picked < NUM_SPAWN_BUTTONS)
+                                game.catPicked[c] = true;
+                        }
                     }
-                    else
+                    else if (menu_detail_close_hit(mx, my))
                     {
-                        int picked = 0;
-                        for (int i = 0; i < NUM_PLAYER_CATS; i++)
-                            if (game.catPicked[i]) picked++;
-                        if (picked < NUM_SPAWN_BUTTONS)
-                            game.catPicked[c] = true;
+                        game.catDetail = -1; // 點面板外部＝關閉
                     }
                 }
-                else if (menu_done_hit(GetMouseX(), GetMouseY()) >= 0)
+                else
                 {
-                    game.state = STATE_MENU;
+                    int c = menu_cat_hit(mx, my);
+                    if (c >= 0)
+                    {
+                        game.catDetail = c; // 開啟詳細面板（未解鎖的貓也可查看）
+                    }
+                    else if (menu_done_hit(mx, my) >= 0)
+                    {
+                        game.state = STATE_MENU;
+                    }
                 }
             }
         }

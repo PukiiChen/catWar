@@ -187,6 +187,7 @@ typedef struct {
     bool     catPicked[NUM_PLAYER_CATS]; // 選單中每種貓是否被選（持久化）
     UnitType loadout[NUM_SPAWN_BUTTONS]; // 本場上場的貓咪（最多 NUM_SPAWN_BUTTONS 隻）
     int      loadoutCount;                // loadout 中實際數量
+    int      catDetail;                   // 角色選擇：目前開啟詳細面板的貓索引（-1=關閉）
 
     // --- 特殊波次／事件（B）---
     float eventTimer;        // 距離下次事件的計時器
@@ -215,6 +216,7 @@ typedef struct {
 void unit_init(Unit *u, UnitType type, int direction, float x, float y);
 void base_init(Base *b, bool isPlayerBase);
 int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯示）
+Unit unit_stats_preview(UnitType type); // 取得某類型的完整數值樣本（供 UI 顯示，含特殊效果欄位）
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier); // 依強度分級設定敵方屬性（character 分支可細化）
 void unit_apply_behavior(Unit *u, UnitBehavior beh); // 套用行為修正（補血/突進）
 
