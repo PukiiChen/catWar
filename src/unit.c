@@ -28,7 +28,7 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->range = 125.0f; u->cooldown = 0.7f; u->cost = 100; u->money = 0;
             u->slowChance = 0.5f; u->slowDuration = 3.0f;
             break;
-        case UNIT_CAT_FREEZE:  // 雷擊貓：30% 機率停止動作（持續 2 秒）
+        case UNIT_CAT_FREEZE:  // 雷擊貓：30% 機率停止動作（無法移動與攻擊，持續 2 秒）
             u->maxHp = 100;   u->attack = 6;   u->speed = 60.0f;
             u->range = 100.0f; u->cooldown = 1.2f; u->cost = 120; u->money = 0;
             u->freezeChance = 0.3f; u->freezeDuration = 2.0f;

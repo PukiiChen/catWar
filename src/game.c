@@ -339,6 +339,14 @@ static void update_unit(Game *g, Unit *u, float dt)
     if (u->slowTimer > 0.0f)   u->slowTimer -= dt;
     if (u->freezeTimer > 0.0f) u->freezeTimer -= dt;
 
+    // 停止中：完全無法行動——不能移動、不能攻擊（補血/突進也一併停用），
+    // 直接跳過本幀所有行動（Cooldown 暫停計時；兩段攻擊的第二段延到解除後才打）
+    if (u->freezeTimer > 0.0f)
+    {
+        u->isAttacking = false;
+        return;
+    }
+
     // 2 段攻擊：第二段計時，時間到就打出第二下
     if (u->hit2Timer > 0.0f)
     {
@@ -544,7 +552,7 @@ static void update_unit(Game *g, Unit *u, float dt)
     {
         float spd = u->speed;
         if (u->slowTimer > 0.0f)   spd = 1.0f; // 緩速中：速度強制變為 1
-        if (u->freezeTimer > 0.0f) spd = 0.0f; // 停止中：無法移動
+        // （停止效果已在前面提前 return，不會走到這裡）
         
         // 檢查是否已在攻擊範圍內（如果是，停止移動）
         bool inRange = (target && bestDist <= u->range);
