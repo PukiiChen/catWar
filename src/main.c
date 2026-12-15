@@ -88,7 +88,7 @@ int main(void)
 
         if (game.state == STATE_MENU)
         {
-            // 主選單下 ESC＝結束遊戲（其他畫面的 ESC 保留為「返回」導覽）
+            // 主選單下 ESC＝結束遊戲（其他畫面的返回一律用畫面上的按鈕）
             if (IsKeyPressed(KEY_ESCAPE))
                 break;
             // 主選單：點「選擇角色」進角色選擇、點「開始遊戲」進關卡選擇
@@ -104,19 +104,12 @@ int main(void)
                     game.state = STATE_STAGE_MODE;
                 else if (m == 2)
                     game.state = STATE_GACHA;
-                else if (m == 3)
-                    game.state = STATE_UPGRADE;
             }
         }
         else if (game.state == STATE_CAT_SELECT)
         {
             // 角色選擇：點卡片開啟詳細面板；面板內「加入／退出隊伍」切換選取
-            // （最多 NUM_SPAWN_BUTTONS 隻）；按「完成」或 Esc 回主選單
-            if (IsKeyPressed(KEY_ESCAPE))
-            {
-                if (game.catDetail >= 0) game.catDetail = -1; // 先關閉詳細面板
-                else game.state = STATE_MENU;
-            }
+            // （最多 NUM_SPAWN_BUTTONS 隻）；點「完成」回主選單
             float wheel = GetMouseWheelMove();
             if (wheel != 0)
                 game.catScroll = menu_cat_scroll(game.catScroll, wheel);
@@ -150,14 +143,26 @@ int main(void)
                 }
                 else
                 {
-                    int c = menu_cat_hit(mx, my, game.catScroll);
-                    if (c >= 0)
+                    // 先檢查卡片底部的「升級」按鈕（升級已合併到角色選擇畫面）
+                    int u = menu_cat_upgrade_hit(mx, my, game.catScroll);
+                    if (u >= 0 && game.catUnlocked[u])
                     {
-                        game.catDetail = c; // 開啟詳細面板（未解鎖的貓也可查看）
+                        if (game_upgrade_cat(&game, u))
+                            save_save(&game); // 升級成功才需存檔
+                        else
+                            audio_play_deny(); // 經驗不足或已滿級
                     }
-                    else if (menu_done_hit(mx, my) >= 0)
+                    else
                     {
-                        game.state = STATE_MENU;
+                        int c = menu_cat_hit(mx, my, game.catScroll);
+                        if (c >= 0)
+                        {
+                            game.catDetail = c; // 開啟詳細面板（未解鎖的貓也可查看）
+                        }
+                        else if (menu_done_hit(mx, my) >= 0)
+                        {
+                            game.state = STATE_MENU;
+                        }
                     }
                 }
             }
@@ -169,8 +174,6 @@ int main(void)
                 game.menuDiff = (Difficulty)((game.menuDiff + NUM_DIFFICULTIES - 1) % NUM_DIFFICULTIES);
             if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D))
                 game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
-            if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int a = menu_diff_arrow_hit(GetMouseX(), GetMouseY());
@@ -188,8 +191,6 @@ int main(void)
         else if (game.state == STATE_STAGE_MODE)
         {
             // 關卡模式選擇：一般關卡→難度選擇、特殊關卡→特殊關卡選擇
-            if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int m = menu_stage_mode_hit(GetMouseX(), GetMouseY());
@@ -197,13 +198,13 @@ int main(void)
                     game.state = STATE_DIFFICULTY;
                 else if (m == 1)
                     game.state = STATE_SPECIAL;
+                else if (menu_stage_mode_back_hit(GetMouseX(), GetMouseY()))
+                    game.state = STATE_MENU;
             }
         }
         else if (game.state == STATE_SPECIAL)
         {
             // 特殊關卡選擇：點卡片開始（以普通難度為基礎）；回主選單
-            if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int s = menu_special_hit(GetMouseX(), GetMouseY());
@@ -231,8 +232,6 @@ int main(void)
         else if (game.state == STATE_NAKED_SELECT)
         {
             // 裸奔關戰前選擇：只能選 1 隻貓；返回或開始戰鬥
-            if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_SPECIAL;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int c = menu_naked_cat_hit(GetMouseX(), GetMouseY(), game.catScroll);
@@ -255,9 +254,7 @@ int main(void)
         }
         else if (game.state == STATE_GACHA)
         {
-            // 抽蛋畫面：點「抽一次」花罐頭抽貓；「返回」或 Esc 回主選單
-            if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
+            // 抽蛋畫面：點「抽一次」花罐頭抽貓；「返回」回主選單
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int b = menu_gacha_hit(GetMouseX(), GetMouseY());
@@ -268,18 +265,6 @@ int main(void)
                 }
                 else if (b == 1)
                     game.state = STATE_MENU;
-            }
-        }
-        else if (game.state == STATE_UPGRADE)
-        {
-            // 升級畫面：點卡片花共用經驗升級；E／Esc 回主選單
-            if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            {
-                int c = menu_upgrade_hit(GetMouseX(), GetMouseY());
-                if (c >= 0 && game_upgrade_cat(&game, c))
-                    save_save(&game); // 升級成功才需存檔
             }
         }
         else if (game.state == STATE_PLAYING)
@@ -300,20 +285,8 @@ int main(void)
         }
         else // STATE_WIN / STATE_LOSE
         {
-            // R：同難度重來；Esc：回主選單；畫面按鈕與之等效
-            // 特殊關卡重來時保留 specialStage
+            // 畫面按鈕：重新開始／回主選單（特殊關卡重來時保留 specialStage）
             SpecialStage savedSpecial = game.specialStage;
-            if (IsKeyPressed(KEY_R))
-            {
-                game_init(&game, game.difficulty);
-                game.specialStage = savedSpecial;
-                game_apply_loadout(&game);
-            }
-            if (IsKeyPressed(KEY_ESCAPE))
-            {
-                game_init(&game, game.difficulty);
-                game.state = STATE_MENU;
-            }
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int b = menu_result_hit(GetMouseX(), GetMouseY());
@@ -397,7 +370,7 @@ int main(void)
                         game.state = STATE_MENU;
                         testStep = 9;
                         break;
-                    case 9: // 截圖：主選單（四顆按鈕）→ 給罐頭、進抽蛋畫面
+                    case 9: // 截圖：主選單（三顆按鈕）→ 給罐頭、進抽蛋畫面
                         TakeScreenshot("test_8_menu.png");
                         game.tokens = 30;   // 驗證抽蛋結果（貓臉）需要罐頭
                         game.state = STATE_GACHA;
@@ -407,14 +380,14 @@ int main(void)
                         game_gacha(&game);
                         testStep = 11;
                         break;
-                    case 11: // 截圖：抽蛋結果（貓臉＋解鎖文字）→ 給經驗、進升級畫面
+                    case 11: // 截圖：抽蛋結果（貓臉＋解鎖文字）→ 給經驗、進角色選擇驗證合併後的升級按鈕
                         TakeScreenshot("test_9_gacha.png");
-                        game.exp = 100; // 驗證升級畫面的費用／預覽顯示
-                        game.state = STATE_UPGRADE;
+                        game.exp = 100; // 驗證升級按鈕的費用顯示
+                        game.state = STATE_CAT_SELECT;
                         testStep = 12;
                         break;
-                    case 12: // 截圖：升級畫面 → 結束
-                        TakeScreenshot("test_10_upgrade.png");
+                    case 12: // 截圖：角色選擇（含升級按鈕）→ 結束
+                        TakeScreenshot("test_10_catselect.png");
                         CloseWindow();
                         return 0;
                     default: break;

@@ -60,7 +60,6 @@ typedef enum {
     STATE_SPECIAL,     // 特殊關卡選擇畫面
     STATE_NAKED_SELECT,// 裸奔關：戰前選擇 1 隻貓
     STATE_GACHA,       // 貓咪抽蛋畫面（用貓罐頭解鎖新貓咪）
-    STATE_UPGRADE,     // 貓咪升級畫面（花共用經驗幫每隻貓升級）
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
@@ -278,12 +277,12 @@ const char* special_stage_rules(SpecialStage s);  // 特殊關卡規則描述
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
-// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級, -1=無
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, -1=無
 int  menu_main_hit(float mx, float my);
-// 升級畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
-int  menu_upgrade_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int  menu_cat_hit(float mx, float my, float scrollY);
+// 角色選擇畫面：點到哪個卡片的「升級」按鈕？回傳索引，無則 -1
+int  menu_cat_upgrade_hit(float mx, float my, float scrollY);
 // 角色選擇畫面：滑鼠滾輪捲動卡片陣列（回傳 clamped 後的新捲動量）
 float menu_cat_scroll(float cur, float wheel);
 // 角色選擇畫面：點到「完成」按鈕？回傳 0=是, -1=否
@@ -292,6 +291,8 @@ int  menu_done_hit(float mx, float my);
 int  menu_difficulty_hit(float mx, float my);
 // 關卡模式選擇：點到哪個模式？0=一般關卡, 1=特殊關卡, -1=無
 int  menu_stage_mode_hit(float mx, float my);
+// 關卡模式選擇：點到「回主選單」？true=是
+bool menu_stage_mode_back_hit(float mx, float my);
 // 特殊關卡選擇：點到哪張卡片？回傳 SpecialStage 0~2，無則 -1
 int  menu_special_hit(float mx, float my);
 // 特殊關卡選擇：點到「回主選單」？0=是, -1=否
