@@ -824,7 +824,7 @@ static void game_on_victory(Game *g)
     g->rewardExp = expBase;
     g->exp += g->rewardExp;
 
-    // 低機率直接掉落一隻未解鎖的貓（普通關 15% 機率）
+    // 低機率直接掉落一隻未解鎖的貓（普通關 5% 機率）
     g->rewardCat = -1;
     if (((float)(rand() % 10000)) < CAT_DROP_CHANCE * 10000.0f)
     {
@@ -840,7 +840,8 @@ static void game_on_victory(Game *g)
         }
     }
 
-    // 標記通關（解鎖下一難度）
-    if (g->difficulty >= 0 && g->difficulty < NUM_DIFFICULTIES)
+    // 標記通關（解鎖下一難度）；特殊關卡不影響難度解鎖進度
+    if (g->specialStage == SPECIAL_NONE &&
+        g->difficulty >= 0 && g->difficulty < NUM_DIFFICULTIES)
         g->diffCleared[g->difficulty] = true;
 }

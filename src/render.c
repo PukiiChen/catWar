@@ -71,7 +71,7 @@ static const char *const ui_texts[] = {
     "特殊關卡以普通難度為基礎",
     // 掉落預覽
     "掉落預覽", "貓罐頭", "經驗值", "低機率掉落貓咪",
-    "掉落預覽：%d 罐頭、%d 經驗、15%% 機率掉貓",
+    "掉落預覽：%d 罐頭、%d 經驗、5%% 機率掉貓",
     "掉落：%d 罐頭(x2)、%d 經驗",
     // 裸奔關戰前選擇
     "裸奔關：選擇出擊貓咪", "只能選 1 隻貓", "開始戰鬥", "請選擇一隻貓咪",
@@ -1320,7 +1320,7 @@ static void draw_difficulty(const Game *g)
     int tokens = game_token_reward(d);
     int exp = game_exp_reward(d);
     char rewardBuf[64];
-    snprintf(rewardBuf, sizeof(rewardBuf), "掉落預覽：%d 罐頭、%d 經驗、15%% 機率掉貓", tokens, exp);
+    snprintf(rewardBuf, sizeof(rewardBuf), "掉落預覽：%d 罐頭、%d 經驗、5%% 機率掉貓", tokens, exp);
     int rw = measure_text(rewardBuf, 20);
     draw_text(rewardBuf, (int)(card.x + card.width / 2 - rw / 2), (int)(card.y + 300), 20,
               (Color){ 220, 180, 100, 255 });
