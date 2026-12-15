@@ -16,6 +16,8 @@
 #define KNOCK_ANGLE_DEG   15.0f   // 擊飛拋射角度（離地仰角）
 #define FINAL_PHASE_HP    0.20f   // 敵方基地血量低於 20% 時停止出怪（最終階段，避免死結）
 
+static void game_on_victory(Game *g); // 前置宣告：勝利結算（發獎勵、標記通關）
+
 // 陣營判斷：敵方類型（基礎 + 強敵）視為同一陣營
 static bool is_enemy_type(UnitType t)
 {
@@ -26,6 +28,21 @@ static bool is_enemy_type(UnitType t)
 static bool same_faction(UnitType a, UnitType b)
 {
     return is_enemy_type(a) == is_enemy_type(b);
+}
+
+// 給未接存檔的呼叫端（如模擬器）使用的 meta 預設值：
+// 錢包 1 級、罐頭 0、全解鎖、難度全未通關。
+void game_meta_defaults(Game *g)
+{
+    g->walletLevel = 1;
+    g->tokens = 0;
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+        g->catUnlocked[i] = true;
+    for (int i = 0; i < NUM_DIFFICULTIES; i++)
+        g->diffCleared[i] = false;
+    g->rewardTokens = 0;
+    g->rewardCat = -1;
+    g->gachaLast = -3; // -3=還沒抽過（-1=罐頭不足, -2=全解鎖, >=0=解鎖索引）
 }
 
 // 初始化遊戲狀態（依指定難度）
@@ -50,6 +67,13 @@ void game_init(Game *g, Difficulty diff)
     g->eventInterval = difficulty_next_event_interval(diff);
     g->activeEvent = -1;
     g->eventBannerTime = 0.0f;
+
+    // 注意：meta 欄位（walletLevel/tokens/catUnlocked/diffCleared）不在這裡重設，
+    // 由 save_load() 於啟動時載入、game_meta_defaults() 提供預設值，
+    // 避免同場次內重新 game_init（重來）時把解鎖進度洗掉。
+    g->rewardTokens = 0;
+    g->rewardCat = -1;
+    g->gachaLast = -3; // 還沒抽過
 
     base_init(&g->playerBase, true);
     base_init(&g->enemyBase, false);
@@ -532,8 +556,9 @@ void game_update(Game *g, float dt)
 
     const DifficultyConfig *cfg = difficulty_config(g->difficulty);
 
-    // 被動收入（依難度倍率縮放）
-    g->incomeAccrue += INCOME_RATE * cfg->incomeMul * dt;
+    // 被動收入（依難度倍率縮放 × 錢包等級加成）
+    float walletMul = 1.0f + WALLET_INCOME_BONUS * (float)(g->walletLevel - 1);
+    g->incomeAccrue += INCOME_RATE * cfg->incomeMul * walletMul * dt;
     if (g->incomeAccrue >= 1.0f)
     {
         int add = (int)g->incomeAccrue;
@@ -601,7 +626,98 @@ void game_update(Game *g, float dt)
 
     // 勝負判定：同幀兩座基地都被摧毀時判玩家勝（玩家為攻擊方）
     if (g->enemyBase.hp <= 0)
+    {
         g->state = STATE_WIN;
+        game_on_victory(g);
+    }
     else if (g->playerBase.hp <= 0)
         g->state = STATE_LOSE;
+}
+
+// ===== Meta 進度 =====
+
+// 該難度是否已解鎖：Easy 直接解鎖；其餘需通關前一個難度
+bool game_difficulty_unlocked(const Game *g, Difficulty d)
+{
+    if (d == DIFF_EASY) return true;
+    return g->diffCleared[d - 1];
+}
+
+// 該難度勝利必得的貓罐頭數（難度越高給越多）
+int game_token_reward(Difficulty d)
+{
+    switch (d)
+    {
+        case DIFF_EASY:      return 3;
+        case DIFF_NORMAL:    return 5;
+        case DIFF_HARD:      return 8;
+        case DIFF_EXTREME:   return 12;
+        case DIFF_NIGHTMARE: return 18;
+        default:             return 3;
+    }
+}
+
+// 戰鬥中升錢包等級：成功扣錢並回傳 true；已滿級或錢不夠回傳 false
+bool game_upgrade_wallet(Game *g)
+{
+    if (g->walletLevel >= WALLET_MAX_LEVEL) return false;
+    int cost = WALLET_BASE_COST * g->walletLevel;
+    if (g->money < cost) return false;
+    g->money -= cost;
+    g->walletLevel++;
+    return true;
+}
+
+// 升下一級錢包所需金額（已滿級回傳 -1）
+int game_wallet_next_cost(const Game *g)
+{
+    if (g->walletLevel >= WALLET_MAX_LEVEL) return -1;
+    return WALLET_BASE_COST * g->walletLevel;
+}
+
+// 抽蛋：花 GACHA_COST 罐頭隨機解鎖一隻未解鎖的貓。
+// 回傳 >=0 解鎖的貓索引；-1 罐頭不足；-2 已全部解鎖
+int game_gacha(Game *g)
+{
+    // 收集未解鎖的貓
+    int locked[NUM_PLAYER_CATS];
+    int n = 0;
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+        if (!g->catUnlocked[i]) locked[n++] = i;
+    if (n == 0) { g->gachaLast = -2; return -2; }
+    if (g->tokens < GACHA_COST) { g->gachaLast = -1; return -1; }
+
+    g->tokens -= GACHA_COST;
+    int pick = locked[rand() % n];
+    g->catUnlocked[pick] = true;
+    g->gachaLast = pick;
+    return pick;
+}
+
+// 勝利結算：發貓罐頭、極低機率直接掉貓、標記難度通關。
+// 呼叫端負責 save_save() 持久化。
+static void game_on_victory(Game *g)
+{
+    g->rewardTokens = game_token_reward(g->difficulty);
+    g->tokens += g->rewardTokens;
+
+    // 極低機率直接掉落一隻未解鎖的貓
+    g->rewardCat = -1;
+    if (((float)(rand() % 10000)) < CAT_DROP_CHANCE * 10000.0f)
+    {
+        int locked[NUM_PLAYER_CATS];
+        int n = 0;
+        for (int i = 0; i < NUM_PLAYER_CATS; i++)
+            if (!g->catUnlocked[i]) locked[n++] = i;
+        if (n > 0)
+        {
+            int pick = locked[rand() % n];
+            g->catUnlocked[pick] = true;
+            g->rewardCat = pick;
+        }
+    }
+
+    // 標記通關（解鎖下一難度）
+    if (g->difficulty >= 0 && g->difficulty < NUM_DIFFICULTIES)
+        g->diffCleared[g->difficulty] = true;
 }

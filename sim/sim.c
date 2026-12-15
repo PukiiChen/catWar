@@ -91,6 +91,7 @@ static int sim_one_game(Difficulty diff, const Strategy *strat, unsigned int see
 
     srand(seed);
     game_init(&g, diff);
+    game_meta_defaults(&g); // 模擬器不接存檔：全解鎖、錢包 1 級
 
     AIState ai = { strat, 0.0f, 0 };
 

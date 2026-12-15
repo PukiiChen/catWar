@@ -15,3 +15,8 @@ lib/raylib/
 *.swp
 .DS_Store
 Thumbs.db
+
+# 執行期產物（存檔、測試截圖）
+save.dat
+screenshot_*.png
+test_*.png

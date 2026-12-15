@@ -3,10 +3,11 @@
 #include "raylib.h"
 #include "game.h"
 #include "difficulty.h"
+#include "save.h"
 #include <stdlib.h>
 #include <time.h>
 
-// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, -1=無
 int menu_main_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int menu_cat_hit(float mx, float my);
@@ -18,6 +19,10 @@ int menu_diff_arrow_hit(float mx, float my);
 int menu_diff_start_hit(float mx, float my);
 // 關卡選擇：點到「上一頁」？0=是, -1=否
 int menu_diff_back_hit(float mx, float my);
+// 抽蛋畫面：點到哪個按鈕？0=抽一次, 1=返回, -1=無
+int menu_gacha_hit(float mx, float my);
+// 戰鬥中：點到錢包升級按鈕？0=是, -1=否
+int menu_wallet_hit(float mx, float my);
 // 勝負畫面：點到哪個按鈕？0=重新開始, 1=回主選單, -1=無
 int menu_result_hit(float mx, float my);
 
@@ -38,6 +43,10 @@ int main(void)
 
     // 先初始化一輪後停在主選單（選關卡時會重新初始化）
     game_init(&game, DIFF_NORMAL);
+    save_load(&game); // 載入 meta 進度（罐頭／錢包／解鎖／通關）；無存檔用預設值
+    // 未解鎖的貓不可預設出擊
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+        if (!game.catUnlocked[i]) game.catPicked[i] = false;
     game.state = STATE_MENU;
     game.menuDiff = DIFF_NORMAL; // 關卡選擇畫面的游標初始位置
 
@@ -68,6 +77,8 @@ int main(void)
                     game.state = STATE_CAT_SELECT;
                 else if (m == 1)
                     game.state = STATE_DIFFICULTY;
+                else if (m == 2)
+                    game.state = STATE_GACHA;
             }
         }
         else if (game.state == STATE_CAT_SELECT)
@@ -78,7 +89,7 @@ int main(void)
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int c = menu_cat_hit(GetMouseX(), GetMouseY());
-                if (c >= 0)
+                if (c >= 0 && game.catUnlocked[c]) // 未解鎖的貓不能選
                 {
                     // 切換選取；已達上場上限（NUM_SPAWN_BUTTONS）且目前未選則忽略
                     if (game.catPicked[c])
@@ -116,10 +127,28 @@ int main(void)
                     game.menuDiff = (Difficulty)((game.menuDiff + NUM_DIFFICULTIES - 1) % NUM_DIFFICULTIES);
                 else if (a == 1)
                     game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
-                else if (menu_diff_start_hit(GetMouseX(), GetMouseY()) >= 0)
+                else if (menu_diff_start_hit(GetMouseX(), GetMouseY()) >= 0 &&
+                         game_difficulty_unlocked(&game, game.menuDiff))
                     game_init(&game, game.menuDiff); // game_init 會套用 loadout
                 else if (menu_diff_back_hit(GetMouseX(), GetMouseY()) >= 0)
                     game.state = STATE_CAT_SELECT;
+            }
+        }
+        else if (game.state == STATE_GACHA)
+        {
+            // 抽蛋畫面：點「抽一次」花罐頭抽貓；「返回」或 Esc 回主選單
+            if (IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_MENU;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int b = menu_gacha_hit(GetMouseX(), GetMouseY());
+                if (b == 0)
+                {
+                    int idx = game_gacha(&game);
+                    if (idx >= 0) save_save(&game); // 有解鎖才需存檔
+                }
+                else if (b == 1)
+                    game.state = STATE_MENU;
             }
         }
         else if (game.state == STATE_PLAYING)
@@ -130,6 +159,9 @@ int main(void)
                 int type = spawn_button_hit(GetMouseX(), GetMouseY(), &game);
                 if (type >= 0)
                     game_spawnUnit(&game, (UnitType)type, 1);
+                else if (menu_wallet_hit(GetMouseX(), GetMouseY()) >= 0 &&
+                         game_upgrade_wallet(&game))
+                    save_save(&game); // 錢包升級立即存檔
             }
             // 鍵盤快捷鍵 [1][2][3]：對應目前 loadout 的前三隻
             if (IsKeyPressed(KEY_ONE)   && game.loadoutCount > 0) game_spawnUnit(&game, game.loadout[0], 1);
@@ -160,7 +192,11 @@ int main(void)
         }
 
         // --- 更新 ---
+        GameState prevState = game.state;
         game_update(&game, dt);
+        // 剛進入勝利畫面：結算獎勵（罐頭／掉落／通關）寫入存檔
+        if (game.state == STATE_WIN && prevState != STATE_WIN)
+            save_save(&game);
 
         // --- 繪製 ---
         BeginDrawing();
@@ -206,8 +242,18 @@ int main(void)
                         game_init(&game, DIFF_NIGHTMARE);
                         testStep = 6;
                         break;
-                    case 6: // 截圖：實戰畫面（多層級敵人）→ 結束
+                    case 6: // 截圖：實戰畫面（多層級敵人）→ 回主選單
                         TakeScreenshot("test_6_gameplay.png");
+                        game.state = STATE_MENU;
+                        testStep = 7;
+                        break;
+                    case 7: // 截圖：主選單（三顆按鈕）→ 進抽蛋畫面
+                        TakeScreenshot("test_7_menu.png");
+                        game.state = STATE_GACHA;
+                        testStep = 8;
+                        break;
+                    case 8: // 截圖：抽蛋畫面 → 結束
+                        TakeScreenshot("test_8_gacha.png");
                         CloseWindow();
                         return 0;
                     default: break;

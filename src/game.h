@@ -32,11 +32,24 @@
 // 玩家可選擇的貓咪種類數（見 UnitType），一次最多上場 NUM_SPAWN_BUTTONS 隻
 #define NUM_PLAYER_CATS 12
 
+// ===== 錢包（被動收入升級）=====
+// 戰鬥中錢隨時間增加；升「錢包等級」可加快收入速度，攢錢出強角。
+#define WALLET_MAX_LEVEL    10      // 錢包最高等級
+#define WALLET_BASE_COST    150     // 升下一級費用 = WALLET_BASE_COST × 目前等級
+#define WALLET_INCOME_BONUS 0.30f   // 每級被動收入 +30%
+
+// ===== 貓罐頭／貓咪抽蛋（meta 進度）=====
+// 勝利必得貓罐頭（數量依難度），罐頭用於抽蛋解鎖新貓咪；
+// 勝利另有極低機率直接掉落一隻未解鎖的貓咪。
+#define GACHA_COST       10      // 抽一次蛋消耗的貓罐頭
+#define CAT_DROP_CHANCE  0.05f   // 勝利時直接掉落角色的機率（低機率）
+
 // ===== 枚舉 =====
 typedef enum {
     STATE_MENU,        // 主選單（標題 + 大按鈕）
     STATE_CAT_SELECT,  // 角色選擇畫面（挑最多 NUM_SPAWN_BUTTONS 隻出擊貓）
     STATE_DIFFICULTY,  // 關卡（難度）選擇畫面
+    STATE_GACHA,       // 貓咪抽蛋畫面（用貓罐頭解鎖新貓咪）
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
@@ -180,6 +193,19 @@ typedef struct {
     float eventInterval;     // 下次事件間隔（秒，含隨機）
     int   activeEvent;       // 目前觸發的事件種類（-1=無）
     float eventBannerTime;   // 事件橫幅剩餘顯示時間（秒）
+
+    // --- Meta 進度（跨場次持久化，見 save.c）---
+    int  walletLevel;                   // 錢包等級（1～WALLET_MAX_LEVEL），被動收入加成
+    int  tokens;                        // 貓罐頭（抽蛋貨幣，勝利必得）
+    bool catUnlocked[NUM_PLAYER_CATS];  // 每種貓是否已解鎖（未解鎖不能出擊）
+    bool diffCleared[NUM_DIFFICULTIES]; // 每種難度是否已通關（解鎖下一難度）
+
+    // --- 本場勝利結算（供結果畫面顯示）---
+    int rewardTokens;   // 本次勝利獲得的貓罐頭數
+    int rewardCat;      // 本次勝利直接掉落的角色索引（-1=無）
+
+    // --- 抽蛋畫面 ---
+    int gachaLast;      // 最近一次抽蛋結果：解鎖的貓索引；-3=還沒抽過, -1=罐頭不足, -2=全解鎖
 } Game;
 
 // ===== 函式原型 =====
@@ -199,6 +225,14 @@ void game_spawnEnemy(Game *g, EnemyTier tier);         // 依強度分級生成�
 void game_spawnEnemyBehavior(Game *g, UnitType type, EnemyTier tier, UnitBehavior beh); // 指定類型/行為的敵方單位
 void game_apply_loadout(Game *g);                      // 由 catPicked 建立本場 loadout
 void game_trigger_event(Game *g, int eventId);         // 觸發特殊事件（B）
+
+// --- Meta 進度（game.c）---
+void game_meta_defaults(Game *g);     // 未接存檔時的 meta 預設值（全解鎖等）
+bool game_difficulty_unlocked(const Game *g, Difficulty d); // 該難度是否已解鎖（通關前一個解鎖）
+bool game_upgrade_wallet(Game *g);  // 戰鬥中升錢包等級；成功回傳 true（扣金錢）
+int  game_wallet_next_cost(const Game *g); // 升下一級所需金額；已滿級回傳 -1
+int  game_gacha(Game *g);           // 抽蛋：>=0 解鎖的貓索引；-1 罐頭不足；-2 已全部解鎖
+int  game_token_reward(Difficulty d); // 該難度勝利必得的貓罐頭數
 
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);

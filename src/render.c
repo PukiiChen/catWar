@@ -40,6 +40,11 @@ static const char *const ui_texts[] = {
     // 關卡敵人預覽（difficulty_enemy_preview 會組出這些字）
     "敵人：", "、", "～", "嘍", "強", "精英", "王",
     "補血貓", "突進兵", "特殊波次",
+    // 抽蛋畫面／解鎖／錢包／勝利結算
+    "貓咪抽蛋", "花 10 罐頭隨機解鎖一隻新貓咪", "抽一次", "貓罐頭: ",
+    "罐頭不足！", "全部貓咪已解鎖！", "解鎖了：", "尚未解鎖",
+    "尚未解鎖，先通關上一個難度", "錢包 Lv", "升級 $", "已滿級",
+    "獲得 %d 罐頭，掉落：%s", "獲得 %d 罐頭", "返回", "Esc 回選單",
 };
 
 // 解碼一個 UTF-8 字元，回傳 codepoint 並前進索引。
@@ -566,13 +571,14 @@ static void draw_menu(const Game *g)
     int sw = measure_text(sub, 24);
     draw_text(sub, (SCREEN_WIDTH - sw) / 2, 232, 24, (Color){ 110, 110, 140, 255 });
 
-    // 兩顆大按鈕：選擇角色 / 開始遊戲
-    const char *labels[2] = { "選擇角色", "開始遊戲" };
-    Color accents[2] = {
+    // 三顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋
+    const char *labels[3] = { "選擇角色", "開始遊戲", "貓咪抽蛋" };
+    Color accents[3] = {
         { 120, 200, 140, 255 },  // 選擇角色：綠
         { 90, 160, 230, 255 },   // 開始遊戲：藍
+        { 175, 115, 220, 255 },  // 貓咪抽蛋：紫
     };
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++)
     {
         Rectangle r = main_button_rect(i);
         bool hover = CheckCollisionPointRec(mouse, r);
@@ -613,7 +619,20 @@ static void draw_cat_select(const Game *g)
         UnitType ct = (UnitType)i;
         Rectangle r = cat_card_rect(i);
         bool isPicked = g->catPicked[i];
+        bool unlocked = g->catUnlocked[i];
         bool hover = CheckCollisionPointRec(mouse, r);
+
+        // 未解鎖：整片灰暗，只顯示「尚未解鎖」
+        if (!unlocked)
+        {
+            DrawRectangleRec(r, (Color){ 40, 40, 52, 235 });
+            DrawRectangleLinesEx(r, 3, (Color){ 70, 70, 90, 255 });
+            const char *lock = "尚未解鎖";
+            int lw2 = measure_text(lock, 22);
+            draw_text(lock, (int)(r.x + CAT_CARD_W / 2 - lw2 / 2),
+                      (int)(r.y + CAT_CARD_H / 2 - 13), 22, (Color){ 130, 130, 155, 255 });
+            continue;
+        }
 
         // 背景：已選偏綠、懸停提亮
         Color bg = isPicked ? (Color){ 60, 95, 72, 245 } : (Color){ 48, 48, 70, 235 };
@@ -731,10 +750,20 @@ static void draw_difficulty(const Game *g)
         }
     }
 
-    // 開始遊戲按鈕（用難度代表色）
+    // 開始遊戲按鈕（用難度代表色）；未解鎖時變灰、顯示提示
+    bool unlocked = game_difficulty_unlocked(g, d);
     Rectangle sr = diff_start_rect();
-    bool sHover = CheckCollisionPointRec(mouse, sr);
-    draw_hover_button(sr, "開始遊戲", 34, accent, sHover);
+    bool sHover = CheckCollisionPointRec(mouse, sr) && unlocked;
+    if (unlocked)
+        draw_hover_button(sr, "開始遊戲", 34, accent, sHover);
+    else
+    {
+        draw_hover_button(sr, "尚未解鎖", 30, (Color){ 110, 110, 130, 255 }, false);
+        const char *lockHint = "尚未解鎖，先通關上一個難度";
+        int lhw = measure_text(lockHint, 20);
+        draw_text(lockHint, (int)(sr.x + sr.width / 2 - lhw / 2),
+                  (int)(sr.y + sr.height + 8), 20, (Color){ 150, 150, 175, 255 });
+    }
 
     // 上一頁按鈕（回角色選擇）
     Rectangle br = diff_back_rect();
@@ -742,11 +771,105 @@ static void draw_difficulty(const Game *g)
     draw_hover_button(br, "上一頁", 26, (Color){ 150, 150, 180, 255 }, bHover);
 }
 
-// 公開給 main.c：判斷滑鼠點到哪個主選單按鈕，0=選擇角色, 1=開始遊戲, 無則 -1
+// ===== 貓咪抽蛋畫面 =====
+
+#define GACHA_DRAW_W  420
+#define GACHA_DRAW_H  96
+#define GACHA_BACK_W  240
+#define GACHA_BACK_H  64
+
+// 「抽一次」按鈕矩形（畫面中央）
+static Rectangle gacha_draw_rect(void)
+{
+    return (Rectangle){ (SCREEN_WIDTH - GACHA_DRAW_W) / 2.0f, 330,
+                        (float)GACHA_DRAW_W, (float)GACHA_DRAW_H };
+}
+
+// 「返回」按鈕矩形（畫面底部）
+static Rectangle gacha_back_rect(void)
+{
+    return (Rectangle){ (SCREEN_WIDTH - GACHA_BACK_W) / 2.0f, SCREEN_HEIGHT - 96,
+                        (float)GACHA_BACK_W, (float)GACHA_BACK_H };
+}
+
+// 繪製抽蛋畫面：罐頭存量 + 抽一次按鈕 + 最近結果 + 返回
+static void draw_gacha(const Game *g)
+{
+    Vector2 mouse = GetMousePosition();
+
+    // 標題
+    const char *title = "貓咪抽蛋";
+    int tw = measure_text(title, 48);
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 60, 48, (Color){ 60, 60, 90, 255 });
+
+    // 說明
+    const char *desc = "花 10 罐頭隨機解鎖一隻新貓咪";
+    int dw = measure_text(desc, 24);
+    draw_text(desc, (SCREEN_WIDTH - dw) / 2, 140, 24, (Color){ 110, 110, 140, 255 });
+
+    // 罐頭存量
+    char tokBuf[48];
+    snprintf(tokBuf, sizeof(tokBuf), "貓罐頭: %d", g->tokens);
+    int kw = measure_text(tokBuf, 34);
+    draw_text(tokBuf, (SCREEN_WIDTH - kw) / 2, 190, 34, GOLD);
+
+    // 已解鎖統計
+    int unlockedCount = 0;
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+        if (g->catUnlocked[i]) unlockedCount++;
+    char statBuf[48];
+    snprintf(statBuf, sizeof(statBuf), "已解鎖 %d / %d", unlockedCount, NUM_PLAYER_CATS);
+    int sw2 = measure_text(statBuf, 22);
+    draw_text(statBuf, (SCREEN_WIDTH - sw2) / 2, 244, 22, (Color){ 110, 110, 140, 255 });
+
+    // 抽一次按鈕
+    Rectangle dr = gacha_draw_rect();
+    bool hover = CheckCollisionPointRec(mouse, dr);
+    draw_hover_button(dr, "抽一次", 36, (Color){ 175, 115, 220, 255 }, hover);
+
+    // 最近一次抽蛋結果
+    char resBuf[64];
+    const char *res = NULL;
+    if (g->gachaLast == -1)      res = "罐頭不足！";
+    else if (g->gachaLast == -2) res = "全部貓咪已解鎖！";
+    else if (g->gachaLast >= 0)
+    {
+        snprintf(resBuf, sizeof(resBuf), "解鎖了：%s", unit_name((UnitType)g->gachaLast));
+        res = resBuf;
+    }
+    if (res)
+    {
+        int rw = measure_text(res, 30);
+        draw_text(res, (SCREEN_WIDTH - rw) / 2, 460, 30,
+                  g->gachaLast >= 0 ? (Color){ 120, 220, 140, 255 } : RED);
+    }
+
+    // 返回按鈕
+    Rectangle br = gacha_back_rect();
+    bool bHover = CheckCollisionPointRec(mouse, br);
+    draw_hover_button(br, "返回", 26, (Color){ 150, 150, 180, 255 }, bHover);
+
+    // 提示
+    const char *hint = "Esc 回選單";
+    int hw = measure_text(hint, 18);
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, SCREEN_HEIGHT - 28, 18,
+              (Color){ 130, 130, 160, 255 });
+}
+
+// 公開給 main.c：抽蛋畫面點到哪個按鈕？0=抽一次, 1=返回, 無則 -1
+int menu_gacha_hit(float mx, float my)
+{
+    Vector2 p = { mx, my };
+    if (CheckCollisionPointRec(p, gacha_draw_rect())) return 0;
+    if (CheckCollisionPointRec(p, gacha_back_rect())) return 1;
+    return -1;
+}
+
+// 公開給 main.c：判斷滑鼠點到哪個主選單按鈕，0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 無則 -1
 int menu_main_hit(float mx, float my)
 {
     Vector2 p = { mx, my };
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++)
     {
         if (CheckCollisionPointRec(p, main_button_rect(i)))
             return i;
@@ -800,6 +923,22 @@ int menu_diff_back_hit(float mx, float my)
     return -1;
 }
 
+// ===== 戰鬥中錢包升級按鈕（右上角、金錢顯示下方） =====
+
+// 錢包升級按鈕矩形
+static Rectangle wallet_button_rect(void)
+{
+    return (Rectangle){ SCREEN_WIDTH - 270, 52, 250, 42 };
+}
+
+// 公開給 main.c：點到錢包升級按鈕？0=是, -1=否
+int menu_wallet_hit(float mx, float my)
+{
+    Vector2 p = { mx, my };
+    if (CheckCollisionPointRec(p, wallet_button_rect())) return 0;
+    return -1;
+}
+
 // ===== 勝負畫面按鈕（重新開始／回主選單） =====
 
 #define RESULT_BTN_W 300
@@ -845,6 +984,12 @@ void game_render(const Game *g)
         draw_difficulty(g);
         return;
     }
+    if (g->state == STATE_GACHA)
+    {
+        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_gacha(g);
+        return;
+    }
 
     // 背景與地面
     ClearBackground((Color){ 200, 230, 255, 255 }); // 天空
@@ -876,6 +1021,20 @@ void game_render(const Game *g)
     snprintf(buf, sizeof(buf), "工人貓: %d", g->money);
     int mw = measure_text(buf, 24);
     draw_text(buf, SCREEN_WIDTH - mw - 20, 10, 24, GOLD);
+
+    // 錢包升級按鈕（金錢下方）：顯示等級與下一級費用
+    {
+        Vector2 wmouse = GetMousePosition();
+        Rectangle wr = wallet_button_rect();
+        bool wHover = CheckCollisionPointRec(wmouse, wr);
+        char wBuf[64];
+        if (g->walletLevel >= WALLET_MAX_LEVEL)
+            snprintf(wBuf, sizeof(wBuf), "錢包 Lv%d 已滿級", g->walletLevel);
+        else
+            snprintf(wBuf, sizeof(wBuf), "錢包 Lv%d 升級 $%d",
+                     g->walletLevel, game_wallet_next_cost(g));
+        draw_hover_button(wr, wBuf, 18, (Color){ 230, 190, 90, 255 }, wHover);
+    }
 
     // 下方出擊按鈕（選擇角色）
     draw_spawn_buttons(g);
@@ -910,6 +1069,19 @@ void game_render(const Game *g)
         const char *hint = "按 R 重新開始／Esc 回主選單";
         int hw = measure_text(hint, 22);
         draw_text(hint, (SCREEN_WIDTH - hw) / 2, 356, 22, LIGHTGRAY);
+
+        // 勝利結算：顯示本次獲得的貓罐頭（及極低機率掉落的角色）
+        if (win)
+        {
+            char rBuf[96];
+            if (g->rewardCat >= 0)
+                snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭，掉落：%s",
+                         g->rewardTokens, unit_name((UnitType)g->rewardCat));
+            else
+                snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭", g->rewardTokens);
+            int rw = measure_text(rBuf, 26);
+            draw_text(rBuf, (SCREEN_WIDTH - rw) / 2, 392, 26, GOLD);
+        }
 
         // 按鈕（滑鼠點按亦可，與 R／Esc 等效）
         Vector2 mouse = GetMousePosition();
