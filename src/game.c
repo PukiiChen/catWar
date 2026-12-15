@@ -42,6 +42,10 @@ void game_meta_defaults(Game *g)
         g->diffCleared[i] = false;
     g->rewardTokens = 0;
     g->rewardCat = -1;
+    g->rewardExp = 0;
+    g->exp = 0;
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+        g->catLevel[i] = 1;
     g->gachaLast = -3; // -3=還沒抽過（-1=罐頭不足, -2=全解鎖, >=0=解鎖索引）
 }
 
@@ -68,11 +72,12 @@ void game_init(Game *g, Difficulty diff)
     g->activeEvent = -1;
     g->eventBannerTime = 0.0f;
 
-    // 注意：meta 欄位（walletLevel/tokens/catUnlocked/diffCleared）不在這裡重設，
-    // 由 save_load() 於啟動時載入、game_meta_defaults() 提供預設值，
-    // 避免同場次內重新 game_init（重來）時把解鎖進度洗掉。
+    // 注意：meta 欄位（walletLevel/tokens/catUnlocked/diffCleared/exp/catLevel）
+    // 不在這裡重設，由 save_load() 於啟動時載入、game_meta_defaults() 提供預設值，
+    // 避免同場次內重新 game_init（重來）時把解鎖進度與等級洗掉。
     g->rewardTokens = 0;
     g->rewardCat = -1;
+    g->rewardExp = 0;
     g->gachaLast = -3; // 還沒抽過
 
     base_init(&g->playerBase, true);
@@ -225,6 +230,10 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     if (side == 1) { x = g->playerBase.x - 60.0f + (float)(rand() % 17 - 8); dir = -1; }
     else           { x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);  dir = 1; }
     unit_init(u, type, dir, x, GROUND_Y);
+
+    // 我方貓咪：套用該貓目前的等級加成（HP／攻擊放大，見 unit.c）
+    if (side == 1 && type >= 0 && type < NUM_PLAYER_CATS)
+        unit_apply_level(u, g->catLevel[type]);
 
     // 玩家方扣除金錢（費用在建立單位後已確認支付得起）
     // 註：敵方出怪已改由 game_update 的難度排程（game_spawnEnemy）處理，
@@ -679,6 +688,44 @@ int game_wallet_next_cost(const Game *g)
     return WALLET_BASE_COST * g->walletLevel;
 }
 
+// 該難度勝利必得的經驗值（難度越高給越多）
+int game_exp_reward(Difficulty d)
+{
+    switch (d)
+    {
+        case DIFF_EASY:      return 15;
+        case DIFF_NORMAL:    return 25;
+        case DIFF_HARD:      return 40;
+        case DIFF_EXTREME:   return 60;
+        case DIFF_NIGHTMARE: return 80;
+        default:             return 15;
+    }
+}
+
+// 花共用經驗幫指定貓升級：成功扣經驗、等級 +1 並回傳 true。
+// 未解鎖的貓、已滿級的貓、經驗不夠都回傳 false。
+bool game_upgrade_cat(Game *g, int catIndex)
+{
+    if (catIndex < 0 || catIndex >= NUM_PLAYER_CATS) return false;
+    if (!g->catUnlocked[catIndex]) return false;
+    if (g->catLevel[catIndex] >= CAT_MAX_LEVEL) return false;
+
+    int cost = game_cat_upgrade_cost(g, catIndex);
+    if (cost < 0 || g->exp < cost) return false;
+
+    g->exp -= cost;
+    g->catLevel[catIndex]++;
+    return true;
+}
+
+// 把指定貓升到下一級要花多少經驗（已滿級回傳 -1）
+int game_cat_upgrade_cost(const Game *g, int catIndex)
+{
+    if (catIndex < 0 || catIndex >= NUM_PLAYER_CATS) return -1;
+    if (g->catLevel[catIndex] >= CAT_MAX_LEVEL) return -1;
+    return CAT_LEVEL_BASE_COST * g->catLevel[catIndex];
+}
+
 // 抽蛋：花 GACHA_COST 罐頭隨機解鎖一隻未解鎖的貓。
 // 回傳 >=0 解鎖的貓索引；-1 罐頭不足；-2 已全部解鎖
 int game_gacha(Game *g)
@@ -698,12 +745,16 @@ int game_gacha(Game *g)
     return pick;
 }
 
-// 勝利結算：發貓罐頭、極低機率直接掉貓、標記難度通關。
+// 勝利結算：發貓罐頭、發經驗、極低機率直接掉貓、標記難度通關。
 // 呼叫端負責 save_save() 持久化。
 static void game_on_victory(Game *g)
 {
     g->rewardTokens = game_token_reward(g->difficulty);
     g->tokens += g->rewardTokens;
+
+    // 勝利經驗進共用經驗池（在主選單「升級」畫面花用）
+    g->rewardExp = game_exp_reward(g->difficulty);
+    g->exp += g->rewardExp;
 
     // 極低機率直接掉落一隻未解鎖的貓
     g->rewardCat = -1;

@@ -161,3 +161,19 @@ int unit_cost(UnitType type)
     unit_set_stats(&tmp, type);
     return tmp.cost;
 }
+
+// ===== 貓咪等級加成 =====
+// 依等級放大 HP 與攻擊：1 級＝原始數值，之後每級再 +CAT_LEVEL_STAT_BONUS。
+// 例：3 級 = 原始 × (1 + 2 × 0.05) = 原始 × 1.10。
+// 補血貓攻擊本來就是 0，乘任何倍數都還是 0，所以只吃到 HP 加成。
+// 注意：呼叫端要在 unit_init() 之後才呼叫，否則會被 unit_init 內的 hp 重設蓋掉。
+void unit_apply_level(Unit *u, int level)
+{
+    if (level < 1) level = 1;
+    if (level > CAT_MAX_LEVEL) level = CAT_MAX_LEVEL;
+
+    float mul = 1.0f + (float)(level - 1) * CAT_LEVEL_STAT_BONUS;
+    u->maxHp  = (int)(u->maxHp * mul);
+    u->attack = (int)(u->attack * mul);
+    u->hp = u->maxHp;   // 升級後以滿血出生
+}

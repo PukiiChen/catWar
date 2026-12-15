@@ -79,6 +79,20 @@ int main(void)
                     game.state = STATE_DIFFICULTY;
                 else if (m == 2)
                     game.state = STATE_GACHA;
+                else if (m == 3)
+                    game.state = STATE_UPGRADE;
+            }
+        }
+        else if (game.state == STATE_UPGRADE)
+        {
+            // 升級畫面：點卡片花經驗升級（成功才存檔）；Esc 回主選單
+            if (IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_MENU;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int c = menu_upgrade_hit(GetMouseX(), GetMouseY());
+                if (c >= 0 && game_upgrade_cat(&game, c))
+                    save_save(&game); // 升級成功才需存檔
             }
         }
         else if (game.state == STATE_CAT_SELECT)

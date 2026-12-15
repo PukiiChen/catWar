@@ -38,6 +38,13 @@
 #define WALLET_BASE_COST    50      // 升下一級費用 = WALLET_BASE_COST × 目前等級
 #define WALLET_INCOME_BONUS 0.30f   // 每級被動收入 +30%
 
+// ===== 貓咪等級（共用經驗池升級）=====
+// 勝利獲得經驗存入共用經驗池；在主選單「升級」畫面花經驗幫每隻貓升級。
+// 每升 1 級：HP 與攻擊各 +CAT_LEVEL_STAT_BONUS（10 級約 +45%）。
+#define CAT_MAX_LEVEL      10      // 每隻貓最高 10 級
+#define CAT_LEVEL_BASE_COST 25     // 升下一級費用 = CAT_LEVEL_BASE_COST × 目前等級
+#define CAT_LEVEL_STAT_BONUS 0.05f // 每級 HP／攻擊 +5%
+
 // ===== 貓罐頭／貓咪抽蛋（meta 進度）=====
 // 勝利必得貓罐頭（數量依難度），罐頭用於抽蛋解鎖新貓咪；
 // 勝利另有極低機率直接掉落一隻未解鎖的貓咪。
@@ -50,6 +57,7 @@ typedef enum {
     STATE_CAT_SELECT,  // 角色選擇畫面（挑最多 NUM_SPAWN_BUTTONS 隻出擊貓）
     STATE_DIFFICULTY,  // 關卡（難度）選擇畫面
     STATE_GACHA,       // 貓咪抽蛋畫面（用貓罐頭解鎖新貓咪）
+    STATE_UPGRADE,     // 貓咪升級畫面（花共用經驗幫每隻貓升級）
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
@@ -201,9 +209,14 @@ typedef struct {
     bool catUnlocked[NUM_PLAYER_CATS];  // 每種貓是否已解鎖（未解鎖不能出擊）
     bool diffCleared[NUM_DIFFICULTIES]; // 每種難度是否已通關（解鎖下一難度）
 
+    // --- 貓咪等級／共用經驗池（跨場次持久化，見 save.c）---
+    int  exp;                             // 共用經驗池（所有貓共用，胜利累積）
+    int  catLevel[NUM_PLAYER_CATS];       // 每隻貓的獨立等級（1～CAT_MAX_LEVEL）
+
     // --- 本場勝利結算（供結果畫面顯示）---
     int rewardTokens;   // 本次勝利獲得的貓罐頭數
     int rewardCat;      // 本次勝利直接掉落的角色索引（-1=無）
+    int rewardExp;      // 本次勝利獲得的經驗值
 
     // --- 抽蛋畫面 ---
     int gachaLast;      // 最近一次抽蛋結果：解鎖的貓索引；-3=還沒抽過, -1=罐頭不足, -2=全解鎖
@@ -217,6 +230,7 @@ void base_init(Base *b, bool isPlayerBase);
 int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯示）
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier); // 依強度分級設定敵方屬性（character 分支可細化）
 void unit_apply_behavior(Unit *u, UnitBehavior beh); // 套用行為修正（補血/突進）
+void unit_apply_level(Unit *u, int level);         // 依貓咪等級放大 HP／攻擊（見 unit.c）
 
 // --- 遊戲邏輯（game.c）---
 void game_init(Game *g, Difficulty diff);
@@ -234,12 +248,17 @@ bool game_upgrade_wallet(Game *g);  // 戰鬥中升錢包等級；成功回傳 t
 int  game_wallet_next_cost(const Game *g); // 升下一級所需金額；已滿級回傳 -1
 int  game_gacha(Game *g);           // 抽蛋：>=0 解鎖的貓索引；-1 罐頭不足；-2 已全部解鎖
 int  game_token_reward(Difficulty d); // 該難度勝利必得的貓罐頭數
+int  game_exp_reward(Difficulty d);   // 該難度勝利必得的經驗值
+bool game_upgrade_cat(Game *g, int catIndex); // 花經驗幫指定貓升級；成功回傳 true
+int  game_cat_upgrade_cost(const Game *g, int catIndex); // 升到下一級的花費；已滿級回傳 -1
 
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
-// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級, -1=無
 int  menu_main_hit(float mx, float my);
+// 升級畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
+int  menu_upgrade_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int  menu_cat_hit(float mx, float my);
 // 角色選擇畫面：點到「完成」按鈕？回傳 0=是, -1=否

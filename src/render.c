@@ -45,6 +45,11 @@ static const char *const ui_texts[] = {
     "罐頭不足！", "全部貓咪已解鎖！", "解鎖了：", "尚未解鎖",
     "尚未解鎖，先通關上一個難度", "錢包 Lv", "升級 $", "已滿級",
     "獲得 %d 罐頭，掉落：%s", "獲得 %d 罐頭", "返回", "Esc 回選單",
+    // 升級畫面／經驗池
+    "升級", "貓咪升級", "花經驗幫貓咪升級，HP 與攻擊各 +5%",
+    "經驗: ", "經驗池: ", "攻擊", "→", "經驗不足",
+    "點擊卡片花經驗升級", "Lv ", "HP ", "已滿級",
+    "獲得 %d 罐頭、%d 經驗", "獲得 %d 罐頭、掉落：%s、%d 經驗",
 };
 
 // 解碼一個 UTF-8 字元，回傳 codepoint 並前進索引。
@@ -115,6 +120,23 @@ static int measure_text(const char *text, int fontSize)
     if (fontLoaded)
         return (int)MeasureTextEx(uiFont, text, (float)fontSize, 1.0f).x;
     return MeasureText(text, fontSize);
+}
+
+// 粗體文字：raylib 的字型沒有粗體字重，改用「偽粗體」——
+// 把同一行字在上下左右各偏移 1 像素重繪，筆畫疊在一起就看起來變粗。
+static void draw_text_bold(const char *text, int x, int y, int fontSize, Color color)
+{
+    draw_text(text, x - 1, y,     fontSize, color);
+    draw_text(text, x + 1, y,     fontSize, color);
+    draw_text(text, x,    y - 1,  fontSize, color);
+    draw_text(text, x,    y + 1,  fontSize, color);
+    draw_text(text, x,    y,      fontSize, color);
+}
+
+// 粗體版量測寬度（偽粗體不影響寬度，直接沿用一般量測）
+static int measure_text_bold(const char *text, int fontSize)
+{
+    return measure_text(text, fontSize);
 }
 
 // ===== 像素貼圖 =====
@@ -657,11 +679,12 @@ int spawn_button_hit(float mx, float my, const Game *g)
 // ===== 主選單 =====
 
 #define MAIN_BTN_W 440
-#define MAIN_BTN_H 92
-#define MAIN_BTN_GAP 28
-#define MAIN_BTN_Y0 330.0f
+#define MAIN_BTN_H 84
+#define MAIN_BTN_GAP 20
+#define MAIN_BTN_Y0 290.0f
+#define MAIN_BTN_COUNT 4   // 選擇角色 / 開始遊戲 / 貓咪抽蛋 / 升級
 
-// 第 i 個主選單按鈕矩形（0=選擇角色, 1=開始遊戲）
+// 第 i 個主選單按鈕矩形（0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級）
 static Rectangle main_button_rect(int i)
 {
     float y = MAIN_BTN_Y0 + i * (MAIN_BTN_H + MAIN_BTN_GAP);
@@ -791,7 +814,6 @@ static void draw_hover_button(Rectangle r, const char *text, int fontSize, Color
 // 繪製主選單畫面（標題 + 大按鈕，滑鼠懸停效果）
 static void draw_menu(const Game *g)
 {
-    (void)g;
     Vector2 mouse = GetMousePosition();
 
     // 標題
@@ -804,19 +826,195 @@ static void draw_menu(const Game *g)
     int sw = measure_text(sub, 24);
     draw_text(sub, (SCREEN_WIDTH - sw) / 2, 232, 24, (Color){ 110, 110, 140, 255 });
 
-    // 三顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋
-    const char *labels[3] = { "選擇角色", "開始遊戲", "貓咪抽蛋" };
-    Color accents[3] = {
+    // 四顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋 / 升級
+    const char *labels[MAIN_BTN_COUNT] = { "選擇角色", "開始遊戲", "貓咪抽蛋", "升級" };
+    Color accents[MAIN_BTN_COUNT] = {
         { 120, 200, 140, 255 },  // 選擇角色：綠
         { 90, 160, 230, 255 },   // 開始遊戲：藍
         { 175, 115, 220, 255 },  // 貓咪抽蛋：紫
+        { 230, 175, 80, 255 },   // 升級：橘金
     };
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < MAIN_BTN_COUNT; i++)
     {
         Rectangle r = main_button_rect(i);
         bool hover = CheckCollisionPointRec(mouse, r);
         draw_hover_button(r, labels[i], 34, accents[i], hover);
     }
+
+    // 右上角：共用經驗池（粗體，讓玩家一眼看到累積多少經驗）
+    char expBuf[48];
+    snprintf(expBuf, sizeof(expBuf), "經驗: %d", g->exp);
+    int ew = measure_text_bold(expBuf, 26);
+    draw_text_bold(expBuf, SCREEN_WIDTH - ew - 24, 24, 26, (Color){ 90, 200, 170, 255 });
+}
+
+// ===== 貓咪升級畫面 =====
+// 12 張卡片排 4 欄 × 3 列；點卡片花共用經驗幫該貓升級。
+
+#define UP_CARD_W 280
+#define UP_CARD_H 150
+#define UP_CARD_GAP 16
+#define UP_CARD_COLS 4
+#define UP_CARD_Y0 130.0f
+
+// 第 i 張升級卡片的矩形
+static Rectangle upgrade_card_rect(int i)
+{
+    int col = i % UP_CARD_COLS;
+    int row = i / UP_CARD_COLS;
+    float totalW = UP_CARD_COLS * UP_CARD_W + (UP_CARD_COLS - 1) * UP_CARD_GAP;
+    float startX = (SCREEN_WIDTH - totalW) / 2.0f;
+    Rectangle r = {
+        startX + col * (UP_CARD_W + UP_CARD_GAP),
+        UP_CARD_Y0 + row * (UP_CARD_H + UP_CARD_GAP),
+        (float)UP_CARD_W, (float)UP_CARD_H
+    };
+    return r;
+}
+
+// 取某隻貓 1 級（原始、未升級）的 HP／攻擊，供升級預覽顯示。
+static void unit_base_stats(UnitType type, int *hp, int *atk)
+{
+    Unit tmp;
+    unit_init(&tmp, type, 1, 0.0f, 0.0f);
+    *hp = tmp.maxHp;
+    *atk = tmp.attack;
+}
+
+// 依等級算出放大後的數值（與 unit.c 的 unit_apply_level 同一條公式）
+static int level_scaled(int base, int level)
+{
+    if (level < 1) level = 1;
+    if (level > CAT_MAX_LEVEL) level = CAT_MAX_LEVEL;
+    float mul = 1.0f + (float)(level - 1) * CAT_LEVEL_STAT_BONUS;
+    return (int)((float)base * mul);
+}
+
+// 繪製升級畫面（標題 + 經驗池 + 12 張貓咪卡片 + 說明）
+static void draw_upgrade(const Game *g)
+{
+    Vector2 mouse = GetMousePosition();
+
+    // 標題
+    const char *title = "貓咪升級";
+    int tw = measure_text(title, 44);
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 30, 44, (Color){ 60, 60, 90, 255 });
+
+    // 說明
+    const char *sub = "花經驗幫貓咪升級，HP 與攻擊各 +5%";
+    int sw = measure_text(sub, 22);
+    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 88, 22, (Color){ 110, 110, 140, 255 });
+
+    // 右上角：共用經驗池（粗體）
+    char poolBuf[48];
+    snprintf(poolBuf, sizeof(poolBuf), "經驗池: %d", g->exp);
+    int pw = measure_text_bold(poolBuf, 30);
+    draw_text_bold(poolBuf, SCREEN_WIDTH - pw - 24, 30, 30, (Color){ 90, 200, 170, 255 });
+
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+    {
+        UnitType ct = (UnitType)i;
+        Rectangle r = upgrade_card_rect(i);
+        bool unlocked = g->catUnlocked[i];
+        int lv = g->catLevel[i];
+        bool maxed = (lv >= CAT_MAX_LEVEL);
+        int cost = game_cat_upgrade_cost(g, i);
+        bool hover = CheckCollisionPointRec(mouse, r);
+
+        // 未解鎖：整片灰暗
+        if (!unlocked)
+        {
+            DrawRectangleRec(r, (Color){ 40, 40, 52, 235 });
+            DrawRectangleLinesEx(r, 3, (Color){ 70, 70, 90, 255 });
+            const char *lock = "尚未解鎖";
+            int lw = measure_text(lock, 22);
+            draw_text(lock, (int)(r.x + UP_CARD_W / 2 - lw / 2),
+                      (int)(r.y + UP_CARD_H / 2 - 13), 22, (Color){ 130, 130, 155, 255 });
+            continue;
+        }
+
+        // 背景：滿級偏金、懸停提亮
+        Color bg = maxed ? (Color){ 88, 76, 46, 245 } : (Color){ 48, 48, 70, 235 };
+        if (hover) bg = maxed ? (Color){ 112, 98, 60, 250 } : (Color){ 72, 72, 104, 245 };
+        DrawRectangleRec(r, bg);
+        Color border = maxed ? (Color){ 230, 175, 80, 255 } : (Color){ 95, 95, 115, 255 };
+        if (hover) border = WHITE;
+        DrawRectangleLinesEx(r, 3, border);
+
+        // 色塊圖示（左上）
+        int swatch = 40;
+        Rectangle sw = { r.x + 14, r.y + 14, (float)swatch, (float)swatch };
+        DrawRectangleRec(sw, unit_color(ct));
+        DrawRectangleLinesEx(sw, 2, DARKGRAY);
+
+        // 名稱（圖示右側）＋ 等級（右上）
+        const char *name = unit_name(ct);
+        draw_text(name, (int)(r.x + 66), (int)(r.y + 18), 26, RAYWHITE);
+
+        char lvBuf[24];
+        snprintf(lvBuf, sizeof(lvBuf), "Lv %d/%d", lv, CAT_MAX_LEVEL);
+        int lvw = measure_text(lvBuf, 22);
+        draw_text(lvBuf, (int)(r.x + UP_CARD_W - lvw - 14), (int)(r.y + 20), 22,
+                  maxed ? (Color){ 230, 175, 80, 255 } : (Color){ 150, 200, 255, 255 });
+
+        // HP／攻擊預覽：目前 → 下一級（滿級只顯示目前值）
+        int baseHp = 0, baseAtk = 0;
+        unit_base_stats(ct, &baseHp, &baseAtk);
+
+        char statBuf[64];
+        if (maxed)
+        {
+            snprintf(statBuf, sizeof(statBuf), "HP %d   攻擊 %d",
+                     level_scaled(baseHp, lv), level_scaled(baseAtk, lv));
+        }
+        else
+        {
+            snprintf(statBuf, sizeof(statBuf), "HP %d→%d  攻擊 %d→%d",
+                     level_scaled(baseHp, lv),     level_scaled(baseHp, lv + 1),
+                     level_scaled(baseAtk, lv),    level_scaled(baseAtk, lv + 1));
+        }
+        draw_text(statBuf, (int)(r.x + 14), (int)(r.y + 68), 19, LIGHTGRAY);
+
+        // 費用／滿級／經驗不足
+        int cy = (int)(r.y + 104);
+        if (maxed)
+        {
+            const char *m = "已滿級";
+            int mw = measure_text(m, 24);
+            draw_text(m, (int)(r.x + UP_CARD_W / 2 - mw / 2), cy, 24,
+                      (Color){ 230, 175, 80, 255 });
+        }
+        else
+        {
+            char costBuf[32];
+            snprintf(costBuf, sizeof(costBuf), "升級 %d 經驗", cost);
+            bool afford = (g->exp >= cost);
+            int cw2 = measure_text(costBuf, 22);
+            draw_text(costBuf, (int)(r.x + UP_CARD_W / 2 - cw2 / 2), cy, 22,
+                      afford ? (Color){ 120, 220, 140, 255 }   // 付得起：綠
+                             : (Color){ 200, 100, 100, 255 }); // 付不起：紅
+        }
+    }
+
+    // 底部說明
+    const char *hint = "點擊卡片花經驗升級";
+    int hw = measure_text(hint, 20);
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 640, 20, (Color){ 130, 130, 155, 255 });
+    const char *hint2 = "Esc 返回";
+    int h2w = measure_text(hint2, 20);
+    draw_text(hint2, (SCREEN_WIDTH - h2w) / 2, 668, 20, (Color){ 130, 130, 155, 255 });
+}
+
+// 公開給 main.c：升級畫面點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
+int menu_upgrade_hit(float mx, float my)
+{
+    Vector2 p = { mx, my };
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+    {
+        if (CheckCollisionPointRec(p, upgrade_card_rect(i)))
+            return i;
+    }
+    return -1;
 }
 
 // 繪製角色選擇畫面（挑最多 10 隻貓 + 完成按鈕）
@@ -885,6 +1083,13 @@ static void draw_cat_select(const Game *g)
         const char *name = unit_name(ct);
         int nw = measure_text(name, 24);
         draw_text(name, (int)(r.x + CAT_CARD_W / 2 - nw / 2), (int)(r.y + 62), 24, RAYWHITE);
+
+        // 等級（右上角）：讓玩家一眼看出哪隻貓練等了
+        char lvBuf[16];
+        snprintf(lvBuf, sizeof(lvBuf), "Lv %d", g->catLevel[i]);
+        int lvw = measure_text(lvBuf, 18);
+        draw_text(lvBuf, (int)(r.x + CAT_CARD_W - lvw - 8), (int)(r.y + 8), 18,
+                  (Color){ 150, 200, 255, 255 });
 
         // 費用 或 已選
         if (isPicked)
@@ -1106,11 +1311,12 @@ int menu_gacha_hit(float mx, float my)
     return -1;
 }
 
-// 公開給 main.c：判斷滑鼠點到哪個主選單按鈕，0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 無則 -1
+// 公開給 main.c：判斷滑鼠點到哪個主選單按鈕，
+// 0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級, 無則 -1
 int menu_main_hit(float mx, float my)
 {
     Vector2 p = { mx, my };
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < MAIN_BTN_COUNT; i++)
     {
         if (CheckCollisionPointRec(p, main_button_rect(i)))
             return i;
@@ -1232,6 +1438,12 @@ void game_render(const Game *g)
         draw_gacha(g);
         return;
     }
+    if (g->state == STATE_UPGRADE)
+    {
+        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_upgrade(g);
+        return;
+    }
 
     // 背景與地面：優先使用像素背景圖（1280x720 全畫面），無圖退回天空＋草地
     if (sprBg.ok)
@@ -1283,6 +1495,11 @@ void game_render(const Game *g)
     snprintf(buf, sizeof(buf), "工人貓: %d", g->money);
     int mw = measure_text(buf, 24);
     draw_text(buf, SCREEN_WIDTH - mw - 20, 10, 24, GOLD);
+
+    // 共用經驗池：右上角、金錢下方（粗體）
+    snprintf(buf, sizeof(buf), "經驗: %d", g->exp);
+    int ew2 = measure_text_bold(buf, 20);
+    draw_text_bold(buf, SCREEN_WIDTH - ew2 - 20, 42, 20, (Color){ 90, 200, 170, 255 });
 
     // 錢包升級按鈕（左下角圓形）：顯示等級與下一級費用
     {
@@ -1349,15 +1566,16 @@ void game_render(const Game *g)
         int hw = measure_text(hint, 22);
         draw_text(hint, (SCREEN_WIDTH - hw) / 2, 356, 22, LIGHTGRAY);
 
-        // 勝利結算：顯示本次獲得的貓罐頭（及極低機率掉落的角色）
+        // 勝利結算：顯示本次獲得的貓罐頭＋經驗（及極低機率掉落的角色）
         if (win)
         {
-            char rBuf[96];
+            char rBuf[128];
             if (g->rewardCat >= 0)
-                snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭，掉落：%s",
-                         g->rewardTokens, unit_name((UnitType)g->rewardCat));
+                snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭、掉落：%s、%d 經驗",
+                         g->rewardTokens, unit_name((UnitType)g->rewardCat), g->rewardExp);
             else
-                snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭", g->rewardTokens);
+                snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭、%d 經驗",
+                         g->rewardTokens, g->rewardExp);
             int rw = measure_text(rBuf, 26);
             draw_text(rBuf, (SCREEN_WIDTH - rw) / 2, 392, 26, GOLD);
         }
