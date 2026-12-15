@@ -231,7 +231,7 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     else           { x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);  dir = 1; }
     unit_init(u, type, dir, x, GROUND_Y);
 
-    // 我方貓咪：套用該貓目前的等級加成（HP／攻擊放大，見 unit.c）
+    // 我方貓咪：套用該貓目前的等級加成（HP／攻擊固定增加，見 unit.c）
     if (side == 1 && type >= 0 && type < NUM_PLAYER_CATS)
         unit_apply_level(u, g->catLevel[type]);
 

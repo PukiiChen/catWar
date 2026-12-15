@@ -46,7 +46,7 @@ static const char *const ui_texts[] = {
     "尚未解鎖，先通關上一個難度", "錢包 Lv", "升級 $", "已滿級",
     "獲得 %d 罐頭，掉落：%s", "獲得 %d 罐頭", "返回", "Esc 回選單",
     // 升級畫面／經驗池
-    "升級", "貓咪升級", "花經驗幫貓咪升級，HP 與攻擊各 +5%",
+    "升級", "貓咪升級", "花經驗幫貓咪升級，每級 HP +%d、攻擊 +%d",
     "經驗: ", "經驗池: ", "攻擊", "→", "經驗不足",
     "點擊卡片花經驗升級", "Lv ", "HP ", "已滿級",
     "獲得 %d 罐頭、%d 經驗", "獲得 %d 罐頭、掉落：%s、%d 經驗",
@@ -881,15 +881,6 @@ static void unit_base_stats(UnitType type, int *hp, int *atk)
     *atk = tmp.attack;
 }
 
-// 依等級算出放大後的數值（與 unit.c 的 unit_apply_level 同一條公式）
-static int level_scaled(int base, int level)
-{
-    if (level < 1) level = 1;
-    if (level > CAT_MAX_LEVEL) level = CAT_MAX_LEVEL;
-    float mul = 1.0f + (float)(level - 1) * CAT_LEVEL_STAT_BONUS;
-    return (int)((float)base * mul);
-}
-
 // 繪製升級畫面（標題 + 經驗池 + 12 張貓咪卡片 + 說明）
 static void draw_upgrade(const Game *g)
 {
@@ -900,10 +891,13 @@ static void draw_upgrade(const Game *g)
     int tw = measure_text(title, 44);
     draw_text(title, (SCREEN_WIDTH - tw) / 2, 30, 44, (Color){ 60, 60, 90, 255 });
 
-    // 說明
-    const char *sub = "花經驗幫貓咪升級，HP 與攻擊各 +5%";
-    int sw = measure_text(sub, 22);
-    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 88, 22, (Color){ 110, 110, 140, 255 });
+    // 說明（數字隨 unit.c 的 healthPerLevel／attackPerLevel 自動更新）
+    int hpPer = 0, atkPer = 0;
+    unit_level_bonus_per(&hpPer, &atkPer);
+    char subBuf[64];
+    snprintf(subBuf, sizeof(subBuf), "花經驗幫貓咪升級，每級 HP +%d、攻擊 +%d", hpPer, atkPer);
+    int sw = measure_text(subBuf, 22);
+    draw_text(subBuf, (SCREEN_WIDTH - sw) / 2, 88, 22, (Color){ 110, 110, 140, 255 });
 
     // 右上角：共用經驗池（粗體）
     char poolBuf[48];
@@ -917,6 +911,7 @@ static void draw_upgrade(const Game *g)
         Rectangle r = upgrade_card_rect(i);
         bool unlocked = g->catUnlocked[i];
         int lv = g->catLevel[i];
+        if (lv < 1) lv = 1;  // 防呆：存檔異常時至少顯示 1 級
         bool maxed = (lv >= CAT_MAX_LEVEL);
         int cost = game_cat_upgrade_cost(g, i);
         bool hover = CheckCollisionPointRec(mouse, r);
@@ -957,21 +952,27 @@ static void draw_upgrade(const Game *g)
         draw_text(lvBuf, (int)(r.x + UP_CARD_W - lvw - 14), (int)(r.y + 20), 22,
                   maxed ? (Color){ 230, 175, 80, 255 } : (Color){ 150, 200, 255, 255 });
 
-        // HP／攻擊預覽：目前 → 下一級（滿級只顯示目前值）
+        // HP／攻擊預覽：目前 → 下一級（滿級只顯示目前值）。
+        // 固定加成：每級 +hpPer／+atkPer（數值來自 unit.c）。補血貓不攻擊，只顯示 HP。
         int baseHp = 0, baseAtk = 0;
         unit_base_stats(ct, &baseHp, &baseAtk);
+        int hpNow  = baseHp + (lv - 1) * hpPer;
+        int atkNow = baseAtk + (lv - 1) * atkPer;
 
         char statBuf[64];
-        if (maxed)
+        if (ct == UNIT_CAT_HEALER)
         {
-            snprintf(statBuf, sizeof(statBuf), "HP %d   攻擊 %d",
-                     level_scaled(baseHp, lv), level_scaled(baseAtk, lv));
+            if (maxed) snprintf(statBuf, sizeof(statBuf), "HP %d", hpNow);
+            else       snprintf(statBuf, sizeof(statBuf), "HP %d→%d", hpNow, hpNow + hpPer);
+        }
+        else if (maxed)
+        {
+            snprintf(statBuf, sizeof(statBuf), "HP %d   攻擊 %d", hpNow, atkNow);
         }
         else
         {
             snprintf(statBuf, sizeof(statBuf), "HP %d→%d  攻擊 %d→%d",
-                     level_scaled(baseHp, lv),     level_scaled(baseHp, lv + 1),
-                     level_scaled(baseAtk, lv),    level_scaled(baseAtk, lv + 1));
+                     hpNow, hpNow + hpPer, atkNow, atkNow + atkPer);
         }
         draw_text(statBuf, (int)(r.x + 14), (int)(r.y + 68), 19, LIGHTGRAY);
 
