@@ -63,10 +63,13 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->healPower = 20;  // 每次治療量（改為後方支援後生存力大增，調降以維持平衡）
             break;
         case UNIT_ENEMY:       // 敵方單位（基礎值，實際由 tier 覆蓋）
+            // 掉金 100 只是預設值：實際出怪的敵人會被 unit_apply_enemy_tier()
+            // 依 tier 覆蓋成各級自己的掉金數值。
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0; u->money = 100;
             break;
         case UNIT_ENEMY_STRONG: // 強敵：血厚、攻高、稍慢（第二關起出現）
+            // 強敵不走 tier 分級，掉金固定 250。
             u->maxHp = 400;  u->attack = 20; u->speed = 45.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0; u->money = 250;
             break;
@@ -76,6 +79,7 @@ static void unit_set_stats(Unit *u, UnitType type)
 // 依強度分級設定敵方屬性（placeholder）。
 // ★ character 分支請在此細化各級敵人的實際設計（可改成不同兵種/技能）。
 // 以基礎敵人（HP120 / ATK12 / SPD55）為基準，依 tier 縮放。
+// 各 tier 的「擊殺掉金」也在这里設定（u->money），想調整直接改各 case 的數值。
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier)
 {
     u->tier = (int)tier;
@@ -84,22 +88,27 @@ void unit_apply_enemy_tier(Unit *u, EnemyTier tier)
         case ENEMY_TIER_1:  // 嘍嘍：血少、速度快
             u->maxHp = 70;   u->attack = 7;  u->speed = 65.0f;
             u->range = 45.0f; u->cooldown = 0.9f;
+            u->money = 60;   // 擊殺掉金
             break;
         case ENEMY_TIER_2:  // 普通：基準
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f; u->cooldown = 1.0f;
+            u->money = 100;  // 擊殺掉金
             break;
         case ENEMY_TIER_3:  // 強：血厚
             u->maxHp = 200;  u->attack = 16; u->speed = 50.0f;
             u->range = 50.0f; u->cooldown = 1.1f;
+            u->money = 150;  // 擊殺掉金
             break;
         case ENEMY_TIER_4:  // 精英：高攻高血
             u->maxHp = 320;  u->attack = 24; u->speed = 45.0f;
             u->range = 55.0f; u->cooldown = 1.2f;
+            u->money = 220;  // 擊殺掉金
             break;
         case ENEMY_TIER_5:  // 王(BOSS)：極厚血、慢
             u->maxHp = 560;  u->attack = 36; u->speed = 35.0f;
             u->range = 60.0f; u->cooldown = 1.4f;
+            u->money = 350;  // 擊殺掉金
             break;
     }
     u->hp = u->maxHp;
