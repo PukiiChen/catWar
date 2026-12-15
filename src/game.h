@@ -35,7 +35,7 @@
 // ===== 錢包（被動收入升級）=====
 // 戰鬥中錢隨時間增加；升「錢包等級」可加快收入速度，攢錢出強角。
 #define WALLET_MAX_LEVEL    10      // 錢包最高等級
-#define WALLET_BASE_COST    150     // 升下一級費用 = WALLET_BASE_COST × 目前等級
+#define WALLET_BASE_COST    50      // 升下一級費用 = WALLET_BASE_COST × 目前等級
 #define WALLET_INCOME_BONUS 0.30f   // 每級被動收入 +30%
 
 // ===== 貓罐頭／貓咪抽蛋（meta 進度）=====
@@ -195,7 +195,8 @@ typedef struct {
     float eventBannerTime;   // 事件橫幅剩餘顯示時間（秒）
 
     // --- Meta 進度（跨場次持久化，見 save.c）---
-    int  walletLevel;                   // 錢包等級（1～WALLET_MAX_LEVEL），被動收入加成
+    int  walletLevel;                   // 錢包等級（1～WALLET_MAX_LEVEL），被動收入加成；
+                                        // 單場機制：每場結束重置為 1，不持久化
     int  tokens;                        // 貓罐頭（抽蛋貨幣，勝利必得）
     bool catUnlocked[NUM_PLAYER_CATS];  // 每種貓是否已解鎖（未解鎖不能出擊）
     bool diffCleared[NUM_DIFFICULTIES]; // 每種難度是否已通關（解鎖下一難度）

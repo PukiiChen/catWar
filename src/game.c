@@ -629,9 +629,13 @@ void game_update(Game *g, float dt)
     {
         g->state = STATE_WIN;
         game_on_victory(g);
+        g->walletLevel = 1; // 每場比賽後重置錢包等級
     }
     else if (g->playerBase.hp <= 0)
+    {
         g->state = STATE_LOSE;
+        g->walletLevel = 1; // 每場比賽後重置錢包等級
+    }
 }
 
 // ===== Meta 進度 =====

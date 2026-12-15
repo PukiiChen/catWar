@@ -113,13 +113,13 @@ int main(void)
         }
         else if (game.state == STATE_DIFFICULTY)
         {
-            // 關卡選擇：左右鍵／箭頭按鈕切換難度；「開始遊戲」開打；「上一頁」回角色選擇
+            // 關卡選擇：左右鍵／箭頭按鈕切換難度；「開始遊戲」開打；「回主選單」回主選單
             if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A))
                 game.menuDiff = (Difficulty)((game.menuDiff + NUM_DIFFICULTIES - 1) % NUM_DIFFICULTIES);
             if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D))
                 game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
             if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_CAT_SELECT;
+                game.state = STATE_MENU;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int a = menu_diff_arrow_hit(GetMouseX(), GetMouseY());
@@ -131,7 +131,7 @@ int main(void)
                          game_difficulty_unlocked(&game, game.menuDiff))
                     game_init(&game, game.menuDiff); // game_init 會套用 loadout
                 else if (menu_diff_back_hit(GetMouseX(), GetMouseY()) >= 0)
-                    game.state = STATE_CAT_SELECT;
+                    game.state = STATE_MENU;
             }
         }
         else if (game.state == STATE_GACHA)
@@ -159,9 +159,8 @@ int main(void)
                 int type = spawn_button_hit(GetMouseX(), GetMouseY(), &game);
                 if (type >= 0)
                     game_spawnUnit(&game, (UnitType)type, 1);
-                else if (menu_wallet_hit(GetMouseX(), GetMouseY()) >= 0 &&
-                         game_upgrade_wallet(&game))
-                    save_save(&game); // 錢包升級立即存檔
+                else if (menu_wallet_hit(GetMouseX(), GetMouseY()) >= 0)
+                    game_upgrade_wallet(&game); // 錢包升級不存檔（每場重置）
             }
             // 鍵盤快捷鍵 [1][2][3]：對應目前 loadout 的前三隻
             if (IsKeyPressed(KEY_ONE)   && game.loadoutCount > 0) game_spawnUnit(&game, game.loadout[0], 1);
@@ -247,12 +246,17 @@ int main(void)
                         game.state = STATE_MENU;
                         testStep = 7;
                         break;
-                    case 7: // 截圖：主選單（三顆按鈕）→ 進抽蛋畫面
+                    case 7: // 截圖：主選單（三顆按鈕）→ 給罐頭、進抽蛋畫面
                         TakeScreenshot("test_7_menu.png");
+                        game.tokens = 30;   // 驗證抽蛋結果（貓臉）需要罐頭
                         game.state = STATE_GACHA;
                         testStep = 8;
                         break;
-                    case 8: // 截圖：抽蛋畫面 → 結束
+                    case 8: // 抽一次（下一幀顯示結果）→ 截圖抽蛋結果
+                        game_gacha(&game);
+                        testStep = 9;
+                        break;
+                    case 9: // 截圖：抽蛋結果（貓臉＋解鎖文字）→ 結束
                         TakeScreenshot("test_8_gacha.png");
                         CloseWindow();
                         return 0;

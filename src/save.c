@@ -55,7 +55,7 @@ void save_load(Game *g)
     if (!ok) return; // 讀取不完整：用預設值
 
     g->tokens = (tokens > 0) ? tokens : 0;
-    g->walletLevel = (wallet >= 1 && wallet <= WALLET_MAX_LEVEL) ? wallet : 1;
+    g->walletLevel = 1; // 錢包等級不持久化，每場比賽重置
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
         g->catUnlocked[i] = cats[i] != 0;
     for (int i = 0; i < NUM_DIFFICULTIES; i++)
