@@ -85,22 +85,27 @@ void unit_apply_enemy_tier(Unit *u, EnemyTier tier)
         case ENEMY_TIER_1:  // 嘍嘍：血少、速度快
             u->maxHp = 70;   u->attack = 7;  u->speed = 65.0f;
             u->range = 45.0f; u->cooldown = 0.9f;
+            u->money = 60;   // 擊殺掉金
             break;
         case ENEMY_TIER_2:  // 普通：基準
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f; u->cooldown = 1.0f;
+            u->money = 100;  // 擊殺掉金
             break;
         case ENEMY_TIER_3:  // 強：血厚
             u->maxHp = 200;  u->attack = 16; u->speed = 50.0f;
             u->range = 50.0f; u->cooldown = 1.1f;
+            u->money = 150;  // 擊殺掉金
             break;
         case ENEMY_TIER_4:  // 精英：高攻高血
             u->maxHp = 320;  u->attack = 24; u->speed = 45.0f;
             u->range = 55.0f; u->cooldown = 1.2f;
+            u->money = 220;  // 擊殺掉金
             break;
         case ENEMY_TIER_5:  // 王(BOSS)：極厚血、慢
             u->maxHp = 560;  u->attack = 36; u->speed = 35.0f;
             u->range = 60.0f; u->cooldown = 1.4f;
+            u->money = 350;  // 擊殺掉金
             break;
     }
     u->hp = u->maxHp;
@@ -173,4 +178,60 @@ Unit unit_stats_preview(UnitType type)
     unit_set_stats(&tmp, type);
     tmp.hp = tmp.maxHp;
     return tmp;
+}
+
+// ===== 貓咪等級加成（固定數值，每隻貓不同）=====
+// 每升 1 級「固定增加」的數值，想調整平衡直接改這裡。
+// 索引＝UnitType（用列舉值當索引，不怕順序寫錯）。
+// 原則：血厚的貓 HP 加得多、輸出貓攻擊加得多；補血貓攻擊加 0（本來就不攻擊）。
+static const int healthPerLevel[NUM_PLAYER_CATS] = {
+    [UNIT_CAT_BASIC]  = 8,    // 基本貓：均衡
+    [UNIT_CAT_TANK]   = 18,   // 坦克貓：血厚，HP 加最多
+    [UNIT_CAT_RANGED] = 6,    // 遠程貓：血薄，HP 加少
+    [UNIT_CAT_HEALER] = 8,    // 補血貓：只吃 HP 加成
+    [UNIT_CAT_BATTLE] = 12,   // 戰鬥貓：中量
+    [UNIT_CAT_SLOW]   = 10,   // 冰凍貓
+    [UNIT_CAT_FREEZE] = 8,    // 雷擊貓
+    [UNIT_CAT_KNOCK]  = 10,   // 擊飛貓
+    [UNIT_CAT_HEAVY]  = 30,   // 巨無霸貓：HP 加最多
+    [UNIT_CAT_AOE]    = 10,   // 砲擊貓
+    [UNIT_CAT_WIND]   = 12,   // 風暴貓
+    [UNIT_CAT_DOUBLE] = 10,   // 連擊貓
+};
+
+static const int attackPerLevel[NUM_PLAYER_CATS] = {
+    [UNIT_CAT_BASIC]  = 2,    // 基本貓
+    [UNIT_CAT_TANK]   = 1,    // 坦克貓：本來攻擊就低，加少
+    [UNIT_CAT_RANGED] = 2,    // 遠程貓
+    [UNIT_CAT_HEALER] = 0,    // 補血貓：不攻擊，加 0
+    [UNIT_CAT_BATTLE] = 3,    // 戰鬥貓：攻擊加最多之一
+    [UNIT_CAT_SLOW]   = 2,    // 冰凍貓
+    [UNIT_CAT_FREEZE] = 2,    // 雷擊貓
+    [UNIT_CAT_KNOCK]  = 2,    // 擊飛貓
+    [UNIT_CAT_HEAVY]  = 5,    // 巨無霸貓：攻擊加最多
+    [UNIT_CAT_AOE]    = 3,    // 砲擊貓
+    [UNIT_CAT_WIND]   = 3,    // 風暴貓
+    [UNIT_CAT_DOUBLE] = 2,    // 連擊貓（每段都吃加成，實際輸出 ×2）
+};
+
+// 取得某隻貓「每級固定加成」的 HP／攻擊（供升級畫面預覽顯示）
+void unit_level_bonus(UnitType type, int *hpPer, int *atkPer)
+{
+    *hpPer = healthPerLevel[type];
+    *atkPer = attackPerLevel[type];
+}
+
+// 依等級增加 HP 與攻擊（固定數值）：1 級＝原始數值，之後每級 +healthPerLevel／attackPerLevel。
+// 例：基本貓 3 級 = HP 100 + 2×8 = 116、攻擊 10 + 2×2 = 14。
+// 補血貓攻擊加 0，所以只吃到 HP 加成。
+// 注意：呼叫端要在 unit_init() 之後才呼叫，否則會被 unit_init 內的 hp 重設蓋掉。
+void unit_apply_level(Unit *u, int level)
+{
+    if (level < 1) level = 1;
+    if (level > CAT_MAX_LEVEL) level = CAT_MAX_LEVEL;
+
+    int steps = level - 1;   // 升了幾級（1 級＝0 級加成）
+    u->maxHp  += steps * healthPerLevel[u->type];
+    u->attack += steps * attackPerLevel[u->type];
+    u->hp = u->maxHp;   // 升級後以滿血出生
 }

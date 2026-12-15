@@ -31,6 +31,12 @@ int menu_gacha_hit(float mx, float my);
 int menu_wallet_hit(float mx, float my);
 // 勝負畫面：點到哪個按鈕？0=重新開始, 1=回主選單, -1=無
 int menu_result_hit(float mx, float my);
+// 關卡模式選擇：點到哪張？0=一般, 1=特殊, -1=無
+int menu_stage_mode_hit(float mx, float my);
+// 特殊關卡選擇：點到哪張卡片？0~2, -1=無
+int menu_special_hit(float mx, float my);
+// 特殊關卡選擇：點到「回主選單」？0=是, -1=否
+int menu_special_back_hit(float mx, float my);
 
 int main(void)
 {
@@ -85,9 +91,11 @@ int main(void)
                     game.catDetail = -1; // 每次進入角色選擇都關閉詳細面板
                 }
                 else if (m == 1)
-                    game.state = STATE_DIFFICULTY;
+                    game.state = STATE_STAGE_MODE;
                 else if (m == 2)
                     game.state = STATE_GACHA;
+                else if (m == 3)
+                    game.state = STATE_UPGRADE;
             }
         }
         else if (game.state == STATE_CAT_SELECT)
@@ -167,6 +175,38 @@ int main(void)
                     game.state = STATE_MENU;
             }
         }
+        else if (game.state == STATE_STAGE_MODE)
+        {
+            // 關卡模式選擇：一般關卡→難度選擇、特殊關卡→特殊關卡選擇
+            if (IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_MENU;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int m = menu_stage_mode_hit(GetMouseX(), GetMouseY());
+                if (m == 0)
+                    game.state = STATE_DIFFICULTY;
+                else if (m == 1)
+                    game.state = STATE_SPECIAL;
+            }
+        }
+        else if (game.state == STATE_SPECIAL)
+        {
+            // 特殊關卡選擇：點卡片開始（以普通難度為基礎）；回主選單
+            if (IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_MENU;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int s = menu_special_hit(GetMouseX(), GetMouseY());
+                if (s >= 0)
+                {
+                    game_init(&game, DIFF_NORMAL);
+                    game.specialStage = (SpecialStage)s;
+                    game_apply_loadout(&game); // 重新套用（裸奔關限制 1 隻）
+                }
+                else if (menu_special_back_hit(GetMouseX(), GetMouseY()) >= 0)
+                    game.state = STATE_MENU;
+            }
+        }
         else if (game.state == STATE_GACHA)
         {
             // 抽蛋畫面：點「抽一次」花罐頭抽貓；「返回」或 Esc 回主選單
@@ -182,6 +222,18 @@ int main(void)
                 }
                 else if (b == 1)
                     game.state = STATE_MENU;
+            }
+        }
+        else if (game.state == STATE_UPGRADE)
+        {
+            // 升級畫面：點卡片花共用經驗升級；E／Esc 回主選單
+            if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_MENU;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int c = menu_upgrade_hit(GetMouseX(), GetMouseY());
+                if (c >= 0 && game_upgrade_cat(&game, c))
+                    save_save(&game); // 升級成功才需存檔
             }
         }
         else if (game.state == STATE_PLAYING)
@@ -203,8 +255,14 @@ int main(void)
         else // STATE_WIN / STATE_LOSE
         {
             // R：同難度重來；Esc：回主選單；畫面按鈕與之等效
+            // 特殊關卡重來時保留 specialStage
+            SpecialStage savedSpecial = game.specialStage;
             if (IsKeyPressed(KEY_R))
+            {
                 game_init(&game, game.difficulty);
+                game.specialStage = savedSpecial;
+                game_apply_loadout(&game);
+            }
             if (IsKeyPressed(KEY_ESCAPE))
             {
                 game_init(&game, game.difficulty);
@@ -214,7 +272,11 @@ int main(void)
             {
                 int b = menu_result_hit(GetMouseX(), GetMouseY());
                 if (b == 0)
+                {
                     game_init(&game, game.difficulty);
+                    game.specialStage = savedSpecial;
+                    game_apply_loadout(&game);
+                }
                 else if (b == 1)
                 {
                     game_init(&game, game.difficulty);
@@ -238,59 +300,75 @@ int main(void)
         // --- 測試模式：自動換頁＋截圖（在繪製後執行，確保截到當頁畫面）---
         if (testMode && testMode[0] == '1')
         {
-            int hold = (testStep == 6) ? 2400 : 30; // 步驟 6 等 40 秒讓威脅值上升、出現多層級敵人
+            int hold = (testStep == 8) ? 2400 : 30; // 步驟 8 等 40 秒讓威脅值上升、出現多層級敵人
             testFrame++;
             if (testFrame >= hold)
             {
                 testFrame = 0;
                 switch (testStep)
                 {
-                    case 0: // 主選單 → 關卡選擇
-                        game.state = STATE_DIFFICULTY;
+                    case 0: // 主選單 → 關卡模式選擇
+                        game.state = STATE_STAGE_MODE;
                         testStep = 1;
                         break;
-                    case 1: // 截圖：關卡選擇（難度 1）→ 切到難度 2
-                        TakeScreenshot("test_1_difficulty.png");
-                        game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
+                    case 1: // 截圖：關卡模式選擇 → 特殊關卡選擇
+                        TakeScreenshot("test_0_stagemode.png");
+                        game.state = STATE_SPECIAL;
                         testStep = 2;
                         break;
-                    case 2: // 截圖：難度 2 → 切到難度 3
-                        TakeScreenshot("test_2_difficulty.png");
-                        game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
+                    case 2: // 截圖：特殊關卡選擇 → 一般關卡（難度）選擇
+                        TakeScreenshot("test_1_special.png");
+                        game.state = STATE_DIFFICULTY;
                         testStep = 3;
                         break;
-                    case 3: // 截圖：難度 3 → 上一頁回角色選擇
-                        TakeScreenshot("test_3_difficulty.png");
-                        game.state = STATE_CAT_SELECT;
+                    case 3: // 截圖：關卡選擇（難度 1）→ 切到難度 2
+                        TakeScreenshot("test_2_difficulty.png");
+                        game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
                         testStep = 4;
                         break;
-                    case 4: // 截圖：角色選擇 → 強制進入勝負畫面驗證按鈕
-                        TakeScreenshot("test_4_catselect.png");
-                        game.state = STATE_WIN;
+                    case 4: // 截圖：難度 2 → 切到難度 3
+                        TakeScreenshot("test_3_difficulty.png");
+                        game.menuDiff = (Difficulty)((game.menuDiff + 1) % NUM_DIFFICULTIES);
                         testStep = 5;
                         break;
-                    case 5: // 截圖：勝利畫面（含按鈕）→ 開噩夢實戰驗證敵方外觀
-                        TakeScreenshot("test_5_win.png");
-                        game_init(&game, DIFF_NIGHTMARE);
+                    case 5: // 截圖：難度 3 → 上一頁回角色選擇
+                        TakeScreenshot("test_4_difficulty.png");
+                        game.state = STATE_CAT_SELECT;
                         testStep = 6;
                         break;
-                    case 6: // 截圖：實戰畫面（多層級敵人）→ 回主選單
-                        TakeScreenshot("test_6_gameplay.png");
-                        game.state = STATE_MENU;
+                    case 6: // 截圖：角色選擇 → 強制進入勝負畫面驗證按鈕
+                        TakeScreenshot("test_5_catselect.png");
+                        game.state = STATE_WIN;
                         testStep = 7;
                         break;
-                    case 7: // 截圖：主選單（三顆按鈕）→ 給罐頭、進抽蛋畫面
-                        TakeScreenshot("test_7_menu.png");
-                        game.tokens = 30;   // 驗證抽蛋結果（貓臉）需要罐頭
-                        game.state = STATE_GACHA;
+                    case 7: // 截圖：勝利畫面（含按鈕）→ 開噩夢實戰驗證敵方外觀
+                        TakeScreenshot("test_6_win.png");
+                        game_init(&game, DIFF_NIGHTMARE);
                         testStep = 8;
                         break;
-                    case 8: // 抽一次（下一幀顯示結果）→ 截圖抽蛋結果
-                        game_gacha(&game);
+                    case 8: // 截圖：實戰畫面（多層級敵人）→ 回主選單
+                        TakeScreenshot("test_7_gameplay.png");
+                        game.state = STATE_MENU;
                         testStep = 9;
                         break;
-                    case 9: // 截圖：抽蛋結果（貓臉＋解鎖文字）→ 結束
-                        TakeScreenshot("test_8_gacha.png");
+                    case 9: // 截圖：主選單（四顆按鈕）→ 給罐頭、進抽蛋畫面
+                        TakeScreenshot("test_8_menu.png");
+                        game.tokens = 30;   // 驗證抽蛋結果（貓臉）需要罐頭
+                        game.state = STATE_GACHA;
+                        testStep = 10;
+                        break;
+                    case 10: // 抽一次（下一幀顯示結果）→ 截圖抽蛋結果
+                        game_gacha(&game);
+                        testStep = 11;
+                        break;
+                    case 11: // 截圖：抽蛋結果（貓臉＋解鎖文字）→ 給經驗、進升級畫面
+                        TakeScreenshot("test_9_gacha.png");
+                        game.exp = 100; // 驗證升級畫面的費用／預覽顯示
+                        game.state = STATE_UPGRADE;
+                        testStep = 12;
+                        break;
+                    case 12: // 截圖：升級畫面 → 結束
+                        TakeScreenshot("test_10_upgrade.png");
                         CloseWindow();
                         return 0;
                     default: break;

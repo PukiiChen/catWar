@@ -38,6 +38,13 @@
 #define WALLET_BASE_COST    50      // 升下一級費用 = WALLET_BASE_COST × 目前等級
 #define WALLET_INCOME_BONUS 0.30f   // 每級被動收入 +30%
 
+// ===== 貓咪等級（共用經驗池升級）=====
+// 勝利獲得經驗存入共用經驗池；在主選單「升級」畫面花經驗幫每隻貓升級。
+// 每升 1 級：HP 與攻擊各加「固定數值」，每隻貓數值不同（見 unit.c 的
+// healthPerLevel／attackPerLevel 表，想調整直接改那兩張表）。
+#define CAT_MAX_LEVEL      10      // 每隻貓最高 10 級
+#define CAT_LEVEL_BASE_COST 25     // 升下一級費用 = CAT_LEVEL_BASE_COST × 目前等級
+
 // ===== 貓罐頭／貓咪抽蛋（meta 進度）=====
 // 勝利必得貓罐頭（數量依難度），罐頭用於抽蛋解鎖新貓咪；
 // 勝利另有極低機率直接掉落一隻未解鎖的貓咪。
@@ -49,7 +56,10 @@ typedef enum {
     STATE_MENU,        // 主選單（標題 + 大按鈕）
     STATE_CAT_SELECT,  // 角色選擇畫面（挑最多 NUM_SPAWN_BUTTONS 隻出擊貓）
     STATE_DIFFICULTY,  // 關卡（難度）選擇畫面
+    STATE_STAGE_MODE,  // 關卡模式選擇（一般關卡 / 特殊關卡）
+    STATE_SPECIAL,     // 特殊關卡選擇畫面
     STATE_GACHA,       // 貓咪抽蛋畫面（用貓罐頭解鎖新貓咪）
+    STATE_UPGRADE,     // 貓咪升級畫面（花共用經驗幫每隻貓升級）
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
@@ -101,6 +111,15 @@ typedef enum {
     DIFF_EXTREME,    // 極限
     DIFF_NIGHTMARE,  // 噩夢
 } Difficulty;
+
+// ===== 特殊關卡（常設活動關卡，固定以普通難度為基礎）=====
+#define NUM_SPECIAL_STAGES 3
+typedef enum {
+    SPECIAL_NONE = -1,  // 非特殊關卡
+    SPECIAL_RICH  = 0,  // 有錢人的遊戲：收入 x5、敵人血 x3
+    SPECIAL_NAKED = 1,  // 裸奔關：只能帶 1 隻貓，該貓全屬性 x2
+    SPECIAL_FAST  = 2,  // 快節奏：出怪間隔減半、90 秒生存即勝利
+} SpecialStage;
 
 // ===== 敵人強度分級（五級）=====
 // 由 character 分支設計各級實際數值；difficulties 分支負責分類與出怪排程。
@@ -180,6 +199,8 @@ typedef struct {
     float incomeAccrue;        // 金錢累積器（被動收入用）
     Difficulty difficulty;     // 目前難度
     Difficulty menuDiff;       // 關卡選擇畫面目前游標選到的難度（左右切換）
+    SpecialStage specialStage; // 目前特殊關卡（SPECIAL_NONE=非特殊關卡）
+    int menuSpecial;           // 特殊關卡選擇畫面目前游標選到的特殊關卡
     float elapsedTime;         // 遊戲已進行時間（秒），供出怪時間軸使用
     float denyTimer;           // >0 時顯示「錢不夠！」提示（出擊被拒絕的反饋）
 
@@ -203,9 +224,14 @@ typedef struct {
     bool catUnlocked[NUM_PLAYER_CATS];  // 每種貓是否已解鎖（未解鎖不能出擊）
     bool diffCleared[NUM_DIFFICULTIES]; // 每種難度是否已通關（解鎖下一難度）
 
+    // --- 貓咪等級／共用經驗池（跨場次持久化，見 save.c）---
+    int  exp;                             // 共用經驗池（所有貓共用，勝利累積）
+    int  catLevel[NUM_PLAYER_CATS];       // 每隻貓的獨立等級（1～CAT_MAX_LEVEL）
+
     // --- 本場勝利結算（供結果畫面顯示）---
     int rewardTokens;   // 本次勝利獲得的貓罐頭數
     int rewardCat;      // 本次勝利直接掉落的角色索引（-1=無）
+    int rewardExp;      // 本次勝利獲得的經驗值
 
     // --- 抽蛋畫面 ---
     int gachaLast;      // 最近一次抽蛋結果：解鎖的貓索引；-3=還沒抽過, -1=罐頭不足, -2=全解鎖
@@ -220,6 +246,8 @@ int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯�
 Unit unit_stats_preview(UnitType type); // 取得某類型的完整數值樣本（供 UI 顯示，含特殊效果欄位）
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier); // 依強度分級設定敵方屬性（character 分支可細化）
 void unit_apply_behavior(Unit *u, UnitBehavior beh); // 套用行為修正（補血/突進）
+void unit_apply_level(Unit *u, int level);         // 依貓咪等級增加 HP／攻擊（固定數值，見 unit.c）
+void unit_level_bonus(UnitType type, int *hpPer, int *atkPer); // 取得每級固定加成（供 UI 預覽）
 
 // --- 遊戲邏輯（game.c）---
 void game_init(Game *g, Difficulty diff);
@@ -237,12 +265,21 @@ bool game_upgrade_wallet(Game *g);  // 戰鬥中升錢包等級；成功回傳 t
 int  game_wallet_next_cost(const Game *g); // 升下一級所需金額；已滿級回傳 -1
 int  game_gacha(Game *g);           // 抽蛋：>=0 解鎖的貓索引；-1 罐頭不足；-2 已全部解鎖
 int  game_token_reward(Difficulty d); // 該難度勝利必得的貓罐頭數
+int  game_exp_reward(Difficulty d);   // 該難度勝利必得的經驗值
+bool game_upgrade_cat(Game *g, int catIndex); // 花經驗幫指定貓升級；成功回傳 true
+int  game_cat_upgrade_cost(const Game *g, int catIndex); // 升到下一級的花費；已滿級回傳 -1
+
+// --- 特殊關卡（game.c / render.c）---
+const char* special_stage_name(SpecialStage s);   // 特殊關卡中文名
+const char* special_stage_rules(SpecialStage s);  // 特殊關卡規則描述
 
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
-// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級, -1=無
 int  menu_main_hit(float mx, float my);
+// 升級畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
+int  menu_upgrade_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int  menu_cat_hit(float mx, float my, float scrollY);
 // 角色選擇畫面：滑鼠滾輪捲動卡片陣列（回傳 clamped 後的新捲動量）
@@ -251,6 +288,12 @@ float menu_cat_scroll(float cur, float wheel);
 int  menu_done_hit(float mx, float my);
 // 關卡選擇畫面：點到哪個難度？回傳 Difficulty 0~4，無則 -1
 int  menu_difficulty_hit(float mx, float my);
+// 關卡模式選擇：點到哪個模式？0=一般關卡, 1=特殊關卡, -1=無
+int  menu_stage_mode_hit(float mx, float my);
+// 特殊關卡選擇：點到哪張卡片？回傳 SpecialStage 0~2，無則 -1
+int  menu_special_hit(float mx, float my);
+// 特殊關卡選擇：點到「回主選單」？0=是, -1=否
+int  menu_special_back_hit(float mx, float my);
 void audio_init(void);
 void audio_play_hit(void);
 void audio_play_deny(void);   // 玩家動作被拒絕（金錢不足等）
