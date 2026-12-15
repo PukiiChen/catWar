@@ -37,6 +37,16 @@ int menu_stage_mode_hit(float mx, float my);
 int menu_special_hit(float mx, float my);
 // 特殊關卡選擇：點到「回主選單」？0=是, -1=否
 int menu_special_back_hit(float mx, float my);
+// 裸奔關戰前選擇：點到哪隻貓？0~NUM_PLAYER_CATS-1, -1=無
+int menu_naked_cat_hit(float mx, float my, float scrollY);
+// 裸奔關戰前選擇：點到「開始戰鬥」？0=是, -1=否
+int menu_naked_start_hit(float mx, float my);
+// 裸奔關戰前選擇：點到「返回」？0=是, -1=否
+int menu_naked_back_hit(float mx, float my);
+// 特殊關卡選擇：點到哪張卡片？0~2, -1=無
+int menu_special_hit(float mx, float my);
+// 特殊關卡選擇：點到「回主選單」？0=是, -1=否
+int menu_special_back_hit(float mx, float my);
 
 int main(void)
 {
@@ -201,11 +211,47 @@ int main(void)
                 {
                     game_init(&game, DIFF_NORMAL);
                     game.specialStage = (SpecialStage)s;
-                    game_apply_loadout(&game); // 重新套用（裸奔關限制 1 隻）
+
+                    // 裸奔關：需要戰前選擇 1 隻貓
+                    if (game.specialStage == SPECIAL_NAKED)
+                    {
+                        game.nakedCat = -1;  // 重置選擇
+                        game.state = STATE_NAKED_SELECT;
+                    }
+                    else
+                    {
+                        game_apply_loadout(&game);
+                        game.state = STATE_PLAYING;
+                    }
                 }
                 else if (menu_special_back_hit(GetMouseX(), GetMouseY()) >= 0)
                     game.state = STATE_MENU;
             }
+        }
+        else if (game.state == STATE_NAKED_SELECT)
+        {
+            // 裸奔關戰前選擇：只能選 1 隻貓；返回或開始戰鬥
+            if (IsKeyPressed(KEY_ESCAPE))
+                game.state = STATE_SPECIAL;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                int c = menu_naked_cat_hit(GetMouseX(), GetMouseY(), game.catScroll);
+                if (c >= 0 && game.catUnlocked[c])
+                    game.nakedCat = c;  // 選擇貓咪
+                else if (menu_naked_start_hit(GetMouseX(), GetMouseY()) >= 0 && game.nakedCat >= 0)
+                {
+                    // 開始戰鬥：套用選中的貓到 loadout
+                    game.loadoutCount = 1;
+                    game.loadout[0] = (UnitType)game.nakedCat;
+                    game.state = STATE_PLAYING;
+                }
+                else if (menu_naked_back_hit(GetMouseX(), GetMouseY()) >= 0)
+                    game.state = STATE_SPECIAL;
+            }
+            // 滑鼠滾輪捲動
+            float wheel = GetMouseWheelMove();
+            if (wheel != 0.0f)
+                game.catScroll = menu_cat_scroll(game.catScroll, wheel);
         }
         else if (game.state == STATE_GACHA)
         {

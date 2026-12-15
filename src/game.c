@@ -803,18 +803,28 @@ int game_gacha(Game *g)
     return pick;
 }
 
-// 勝利結算：發貓罐頭、經驗值、極低機率直接掉貓、標記難度通關。
+// 勝利結算：發貓罐頭、經驗值、低機率直接掉貓、標記難度通關。
+// 特殊關卡罐頭掉落加倍（獎勵更丰富）。
 // 呼叫端負責 save_save() 持久化。
 static void game_on_victory(Game *g)
 {
-    g->rewardTokens = game_token_reward(g->difficulty);
+    int tokenBase = game_token_reward(g->difficulty);
+    int expBase = game_exp_reward(g->difficulty);
+
+    // 特殊關卡：罐頭掉落 x2（額外獎勵）
+    if (g->specialStage != SPECIAL_NONE)
+    {
+        tokenBase *= 2;
+    }
+
+    g->rewardTokens = tokenBase;
     g->tokens += g->rewardTokens;
 
     // 勝利獲得經驗存入共用經驗池（供「升級」畫面花用）
-    g->rewardExp = game_exp_reward(g->difficulty);
+    g->rewardExp = expBase;
     g->exp += g->rewardExp;
 
-    // 極低機率直接掉落一隻未解鎖的貓
+    // 低機率直接掉落一隻未解鎖的貓（普通關 15% 機率）
     g->rewardCat = -1;
     if (((float)(rand() % 10000)) < CAT_DROP_CHANCE * 10000.0f)
     {

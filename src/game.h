@@ -49,7 +49,7 @@
 // 勝利必得貓罐頭（數量依難度），罐頭用於抽蛋解鎖新貓咪；
 // 勝利另有極低機率直接掉落一隻未解鎖的貓咪。
 #define GACHA_COST       10      // 抽一次蛋消耗的貓罐頭
-#define CAT_DROP_CHANCE  0.05f   // 勝利時直接掉落角色的機率（低機率）
+#define CAT_DROP_CHANCE  0.15f   // 勝利時直接掉落角色的機率（普通關 15%）
 
 // ===== 枚舉 =====
 typedef enum {
@@ -58,6 +58,7 @@ typedef enum {
     STATE_DIFFICULTY,  // 關卡（難度）選擇畫面
     STATE_STAGE_MODE,  // 關卡模式選擇（一般關卡 / 特殊關卡）
     STATE_SPECIAL,     // 特殊關卡選擇畫面
+    STATE_NAKED_SELECT,// 裸奔關：戰前選擇 1 隻貓
     STATE_GACHA,       // 貓咪抽蛋畫面（用貓罐頭解鎖新貓咪）
     STATE_UPGRADE,     // 貓咪升級畫面（花共用經驗幫每隻貓升級）
     STATE_PLAYING,
@@ -210,6 +211,7 @@ typedef struct {
     int      loadoutCount;                // loadout 中實際數量
     int      catDetail;                   // 角色選擇：目前開啟詳細面板的貓索引（-1=關閉）
     float    catScroll;                   // 角色選擇：卡片陣列的捲動偏移（<=0，滑鼠滾輪調整）
+    int      nakedCat;                    // 裸奔關：戰前選擇的貓索引（-1=未選）
 
     // --- 特殊波次／事件（B）---
     float eventTimer;        // 距離下次事件的計時器
