@@ -12,16 +12,16 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 50; u->money = 0;
             break;
         case UNIT_CAT_TANK:    // 坦克貓：貴、血厚、慢
-            u->maxHp = 300;  u->attack = 2; u->speed = 40.0f;
-            u->range = 30.0f;  u->cooldown = 1.2f; u->cost = 100; u->money = 0;
+            u->maxHp = 600;  u->attack = 2; u->speed = 40.0f;
+            u->range = 25.0f;  u->cooldown = 1.2f; u->cost = 100; u->money = 0;
             break;
         case UNIT_CAT_RANGED:  // 遠程貓：遠距離輸出
             u->maxHp = 80;   u->attack = 20;  u->speed = 50.0f;
             u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75; u->money = 0;
             break;
         case UNIT_CAT_BATTLE:  // 戰鬥貓：近距離輸出
-            u->maxHp = 200;   u->attack = 12;  u->speed = 70.0f;
-            u->range = 60.0f; u->cooldown = 0.8f; u->cost = 200; u->money = 0;
+            u->maxHp = 200;   u->attack = 15;  u->speed = 70.0f;
+            u->range = 60.0f; u->cooldown = 0.5f; u->cost = 200; u->money = 0;
             break;
         case UNIT_CAT_SLOW:    // 冰凍貓：50% 機率緩速（速度變 1，持續 3 秒）
             u->maxHp = 120;   u->attack = 8;   u->speed = 55.0f;
@@ -177,30 +177,30 @@ int unit_cost(UnitType type)
 // 索引＝UnitType（用列舉值當索引，不怕順序寫錯）。
 // 原則：血厚的貓 HP 加得多、輸出貓攻擊加得多；補血貓攻擊加 0（本來就不攻擊）。
 static const int healthPerLevel[NUM_PLAYER_CATS] = {
-    [UNIT_CAT_BASIC]  = 8,    // 基本貓：均衡
-    [UNIT_CAT_TANK]   = 18,   // 坦克貓：血厚，HP 加最多
-    [UNIT_CAT_RANGED] = 6,    // 遠程貓：血薄，HP 加少
+    [UNIT_CAT_BASIC]  = 10,    // 基本貓：均衡
+    [UNIT_CAT_TANK]   = 60,   // 坦克貓：血厚，HP 加最多
+    [UNIT_CAT_RANGED] = 8,    // 遠程貓：血薄，HP 加少
     [UNIT_CAT_HEALER] = 8,    // 補血貓：只吃 HP 加成
-    [UNIT_CAT_BATTLE] = 12,   // 戰鬥貓：中量
+    [UNIT_CAT_BATTLE] = 15,   // 戰鬥貓：中量
     [UNIT_CAT_SLOW]   = 10,   // 冰凍貓
     [UNIT_CAT_FREEZE] = 8,    // 雷擊貓
     [UNIT_CAT_KNOCK]  = 10,   // 擊飛貓
-    [UNIT_CAT_HEAVY]  = 30,   // 巨無霸貓：HP 加最多
+    [UNIT_CAT_HEAVY]  = 60,   // 巨無霸貓：HP 加最多
     [UNIT_CAT_AOE]    = 10,   // 砲擊貓
     [UNIT_CAT_WIND]   = 12,   // 風暴貓
     [UNIT_CAT_DOUBLE] = 10,   // 連擊貓
 };
 
 static const int attackPerLevel[NUM_PLAYER_CATS] = {
-    [UNIT_CAT_BASIC]  = 2,    // 基本貓
+    [UNIT_CAT_BASIC]  = 3,    // 基本貓
     [UNIT_CAT_TANK]   = 1,    // 坦克貓：本來攻擊就低，加少
     [UNIT_CAT_RANGED] = 2,    // 遠程貓
     [UNIT_CAT_HEALER] = 0,    // 補血貓：不攻擊，加 0
-    [UNIT_CAT_BATTLE] = 3,    // 戰鬥貓：攻擊加最多之一
+    [UNIT_CAT_BATTLE] = 4,    // 戰鬥貓：攻擊加最多之一
     [UNIT_CAT_SLOW]   = 2,    // 冰凍貓
     [UNIT_CAT_FREEZE] = 2,    // 雷擊貓
     [UNIT_CAT_KNOCK]  = 2,    // 擊飛貓
-    [UNIT_CAT_HEAVY]  = 5,    // 巨無霸貓：攻擊加最多
+    [UNIT_CAT_HEAVY]  = 7,    // 巨無霸貓：攻擊加最多
     [UNIT_CAT_AOE]    = 3,    // 砲擊貓
     [UNIT_CAT_WIND]   = 3,    // 風暴貓
     [UNIT_CAT_DOUBLE] = 2,    // 連擊貓（每段都吃加成，實際輸出 ×2）
