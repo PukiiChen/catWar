@@ -1000,7 +1000,7 @@ static void draw_upgrade(const Game *g)
     const char *hint = "點擊卡片花經驗升級";
     int hw = measure_text(hint, 20);
     draw_text(hint, (SCREEN_WIDTH - hw) / 2, 640, 20, (Color){ 130, 130, 155, 255 });
-    const char *hint2 = "Esc 返回";
+    const char *hint2 = "E 返回";
     int h2w = measure_text(hint2, 20);
     draw_text(hint2, (SCREEN_WIDTH - h2w) / 2, 668, 20, (Color){ 130, 130, 155, 255 });
 }

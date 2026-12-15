@@ -85,8 +85,10 @@ int main(void)
         }
         else if (game.state == STATE_UPGRADE)
         {
-            // 升級畫面：點卡片花經驗升級（成功才存檔）；Esc 回主選單
-            if (IsKeyPressed(KEY_ESCAPE))
+            // 升級畫面：點卡片花經驗升級（成功才存檔）；按 E 回主選單。
+            // 特別不用 Esc：主選單的 Esc 是「結束遊戲」，從升級畫面按 Esc
+            // 會先回主選單、再按一次就把遊戲關掉，很容易誤關。
+            if (IsKeyPressed(KEY_E))
                 game.state = STATE_MENU;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
