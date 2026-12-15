@@ -10,7 +10,9 @@
 // 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, -1=無
 int menu_main_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
-int menu_cat_hit(float mx, float my);
+int menu_cat_hit(float mx, float my, float scrollY);
+// 角色選擇：滑鼠滾輪捲動卡片陣列（回傳 clamped 後的新捲動量）
+float menu_cat_scroll(float cur, float wheel);
 // 角色選擇畫面：點到「完成」按鈕？0=是, -1=否
 int menu_done_hit(float mx, float my);
 // 角色選擇：詳細面板開啟時，點到「加入／退出隊伍」按鈕？0=是, -1=否
@@ -97,6 +99,10 @@ int main(void)
                 if (game.catDetail >= 0) game.catDetail = -1; // 先關閉詳細面板
                 else game.state = STATE_MENU;
             }
+            float wheel = GetMouseWheelMove();
+            if (wheel != 0)
+                game.catScroll = menu_cat_scroll(game.catScroll, wheel);
+
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int mx = GetMouseX(), my = GetMouseY();
@@ -126,7 +132,7 @@ int main(void)
                 }
                 else
                 {
-                    int c = menu_cat_hit(mx, my);
+                    int c = menu_cat_hit(mx, my, game.catScroll);
                     if (c >= 0)
                     {
                         game.catDetail = c; // 開啟詳細面板（未解鎖的貓也可查看）

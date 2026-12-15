@@ -75,6 +75,7 @@ void game_init(Game *g, Difficulty diff)
     g->rewardCat = -1;
     g->gachaLast = -3; // 還沒抽過
     g->catDetail = -1; // 角色選擇詳細面板：關閉
+    g->catScroll = 0;  // 角色選擇卡片捲動：歸零
 
     base_init(&g->playerBase, true);
     base_init(&g->enemyBase, false);

@@ -188,6 +188,7 @@ typedef struct {
     UnitType loadout[NUM_SPAWN_BUTTONS]; // 本場上場的貓咪（最多 NUM_SPAWN_BUTTONS 隻）
     int      loadoutCount;                // loadout 中實際數量
     int      catDetail;                   // 角色選擇：目前開啟詳細面板的貓索引（-1=關閉）
+    float    catScroll;                   // 角色選擇：卡片陣列的捲動偏移（<=0，滑鼠滾輪調整）
 
     // --- 特殊波次／事件（B）---
     float eventTimer;        // 距離下次事件的計時器
@@ -243,7 +244,9 @@ int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊�
 // 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, -1=無
 int  menu_main_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
-int  menu_cat_hit(float mx, float my);
+int  menu_cat_hit(float mx, float my, float scrollY);
+// 角色選擇畫面：滑鼠滾輪捲動卡片陣列（回傳 clamped 後的新捲動量）
+float menu_cat_scroll(float cur, float wheel);
 // 角色選擇畫面：點到「完成」按鈕？回傳 0=是, -1=否
 int  menu_done_hit(float mx, float my);
 // 關卡選擇畫面：點到哪個難度？回傳 Difficulty 0~4，無則 -1

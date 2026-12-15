@@ -109,20 +109,25 @@ static void init_font(void)
     fontLoaded = false; // 找不到中文字型，退回預設（中文會顯示 ?）
 }
 
-// 以載入的字型繪製文字（自動退回預設字型）
+// 全域字型放大倍率：讓所有 UI 文字更大、更清楚（粗體由 assets/font.ttf 提供）。
+#define FONT_SCALE 1.25f
+// 回傳放大後的字型尺寸（供需要精確文字高度的版面計算使用）
+static float font_size_scaled(int fontSize) { return (float)fontSize * FONT_SCALE; }
+
+// 以載入的字型繪製文字（自動退回預設字型；套用全域放大）
 static void draw_text(const char *text, int x, int y, int fontSize, Color color)
 {
     if (fontLoaded)
-        DrawTextEx(uiFont, text, (Vector2){ (float)x, (float)y }, (float)fontSize, 1.0f, color);
+        DrawTextEx(uiFont, text, (Vector2){ (float)x, (float)y }, font_size_scaled(fontSize), 1.0f, color);
     else
         DrawText(text, x, y, fontSize, color);
 }
 
-// 量測文字寬度（與 draw_text 一致）
+// 量測文字寬度（與 draw_text 一致，套用全域放大）
 static int measure_text(const char *text, int fontSize)
 {
     if (fontLoaded)
-        return (int)MeasureTextEx(uiFont, text, (float)fontSize, 1.0f).x;
+        return (int)MeasureTextEx(uiFont, text, font_size_scaled(fontSize), 1.0f).x;
     return MeasureText(text, fontSize);
 }
 
@@ -656,17 +661,30 @@ static Rectangle main_button_rect(int i)
 #define DONE_BTN_H 64
 #define DONE_BTN_Y 550.0f
 
-// 第 i 張貓咪卡片矩形（4 欄 × 3 列，水平置中排列）
-static Rectangle cat_card_rect(int i)
+// 第 i 張貓咪卡片矩形（4 欄 × 3 列，水平置中排列；scrollY=捲動偏移）
+static Rectangle cat_card_rect(int i, float scrollY)
 {
     int col = i % CAT_CARD_COLS;
     int row = i / CAT_CARD_COLS;
     float totalW = CAT_CARD_COLS * CAT_CARD_W + (CAT_CARD_COLS - 1) * CAT_CARD_GAP;
     float startX = (SCREEN_WIDTH - totalW) / 2.0f;
     float x = startX + col * (CAT_CARD_W + CAT_CARD_GAP);
-    float y = (float)CAT_CARD_Y + row * (CAT_CARD_H + CAT_CARD_GAP_Y);
+    float y = (float)CAT_CARD_Y + row * (CAT_CARD_H + CAT_CARD_GAP_Y) + scrollY;
     Rectangle r = { x, y, (float)CAT_CARD_W, (float)CAT_CARD_H };
     return r;
+}
+
+// 角色選擇：滑鼠滾輪捲動卡片陣列。內容未超出可見範圍時捲動量維持 0。
+float menu_cat_scroll(float cur, float wheel)
+{
+    int rows = (NUM_PLAYER_CATS + CAT_CARD_COLS - 1) / CAT_CARD_COLS;
+    float gridBottom = (float)CAT_CARD_Y + (rows - 1) * (CAT_CARD_H + CAT_CARD_GAP_Y) + CAT_CARD_H;
+    float maxUp = gridBottom - (DONE_BTN_Y - 10.0f); // 陣列最多可上推的距離
+    if (maxUp < 0) maxUp = 0;
+    float s = cur - wheel * 40.0f; // 滾輪上＝內容往上移
+    if (s > 0) s = 0;
+    if (s < -maxUp) s = -maxUp;
+    return s;
 }
 
 // 「完成」按鈕矩形
@@ -782,7 +800,7 @@ static void draw_hover_button(Rectangle r, const char *text, int fontSize, Color
     DrawRectangleLinesEx(r, 3, hover ? WHITE : accent);
     int tw = measure_text(text, fontSize);
     draw_text(text, (int)(r.x + r.width / 2 - tw / 2),
-              (int)(r.y + r.height / 2 - fontSize / 2 - 2), fontSize,
+              (int)(r.y + r.height / 2 - font_size_scaled(fontSize) / 2 - 2), fontSize,
               hover ? WHITE : RAYWHITE);
 }
 
@@ -939,7 +957,8 @@ static void draw_cat_detail(const Game *g)
         const char *lockTxt = "未解鎖";
         int lw3 = measure_text(lockTxt, 24);
         draw_text(lockTxt, (int)(tb.x + tb.width / 2 - lw3 / 2),
-                  (int)(tb.y + tb.height / 2 - 14), 24, (Color){ 130, 130, 155, 255 });
+                  (int)(tb.y + tb.height / 2 - font_size_scaled(24) / 2), 24,
+                  (Color){ 130, 130, 155, 255 });
     }
     else
     {
@@ -981,7 +1000,7 @@ static void draw_cat_select(const Game *g)
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
     {
         UnitType ct = (UnitType)i;
-        Rectangle r = cat_card_rect(i);
+        Rectangle r = cat_card_rect(i, g->catScroll);
         bool isPicked = g->catPicked[i];
         bool unlocked = g->catUnlocked[i];
         bool hover = CheckCollisionPointRec(mouse, r);
@@ -994,7 +1013,8 @@ static void draw_cat_select(const Game *g)
             const char *lock = "尚未解鎖";
             int lw2 = measure_text(lock, 22);
             draw_text(lock, (int)(r.x + CAT_CARD_W / 2 - lw2 / 2),
-                      (int)(r.y + CAT_CARD_H / 2 - 13), 22, (Color){ 130, 130, 155, 255 });
+                      (int)(r.y + CAT_CARD_H / 2 - font_size_scaled(22) / 2), 22,
+                      (Color){ 130, 130, 155, 255 });
             continue;
         }
 
@@ -1259,12 +1279,12 @@ int menu_main_hit(float mx, float my)
 }
 
 // 公開給 main.c：判斷滑鼠點到哪個貓咪卡片，回傳索引 0~3，無則 -1
-int menu_cat_hit(float mx, float my)
+int menu_cat_hit(float mx, float my, float scrollY)
 {
     Vector2 p = { mx, my };
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
     {
-        if (CheckCollisionPointRec(p, cat_card_rect(i)))
+        if (CheckCollisionPointRec(p, cat_card_rect(i, scrollY)))
             return i;
     }
     return -1;
