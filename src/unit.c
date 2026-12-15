@@ -13,38 +13,39 @@ static void unit_set_stats(Unit *u, UnitType type)
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 50; u->money = 0;
             break;
         case UNIT_CAT_TANK:    // 坦克貓：貴、血厚、慢
-            u->maxHp = 300;  u->attack = 2; u->speed = 40.0f;
-            u->range = 30.0f;  u->cooldown = 1.2f; u->cost = 100; u->money = 0;
+            u->maxHp = 600;  u->attack = 2; u->speed = 40.0f;
+            u->range = 25.0f;  u->cooldown = 1.2f; u->cost = 100; u->money = 0;
             break;
         case UNIT_CAT_RANGED:  // 遠程貓：遠距離輸出
-            u->maxHp = 80;   u->attack = 8;  u->speed = 50.0f;
+            u->maxHp = 80;   u->attack = 20;  u->speed = 50.0f;
             u->range = 200.0f; u->cooldown = 1.5f; u->cost = 75; u->money = 0;
             break;
         case UNIT_CAT_BATTLE:  // 戰鬥貓：近距離輸出
-            u->maxHp = 200;   u->attack = 12;  u->speed = 70.0f;
-            u->range = 60.0f; u->cooldown = 0.8f; u->cost = 200; u->money = 0;
+            u->maxHp = 200;   u->attack = 15;  u->speed = 70.0f;
+            u->range = 60.0f; u->cooldown = 0.5f; u->cost = 200; u->money = 0;
             break;
         case UNIT_CAT_SLOW:    // 冰凍貓：50% 機率緩速（速度變 1，持續 3 秒）
             u->maxHp = 120;   u->attack = 8;   u->speed = 55.0f;
-            u->range = 50.0f; u->cooldown = 1.0f; u->cost = 100; u->money = 0;
+            u->range = 125.0f; u->cooldown = 0.7f; u->cost = 100; u->money = 0;
             u->slowChance = 0.5f; u->slowDuration = 3.0f;
             break;
-        case UNIT_CAT_FREEZE:  // 雷擊貓：30% 機率停止動作（持續 2 秒）
+        case UNIT_CAT_FREEZE:  // 雷擊貓：30% 機率停止動作（無法移動與攻擊，持續 2 秒）
             u->maxHp = 100;   u->attack = 6;   u->speed = 60.0f;
-            u->range = 50.0f; u->cooldown = 1.2f; u->cost = 120; u->money = 0;
+            u->range = 100.0f; u->cooldown = 1.2f; u->cost = 120; u->money = 0;
             u->freezeChance = 0.3f; u->freezeDuration = 2.0f;
             break;
         case UNIT_CAT_KNOCK:   // 擊飛貓：40% 機率把敵人擊飛 100 距離
             u->maxHp = 150;   u->attack = 10;  u->speed = 50.0f;
-            u->range = 50.0f; u->cooldown = 1.0f; u->cost = 120; u->money = 0;
-            u->knockChance = 0.4f;
+            u->range = 70.0f; u->cooldown = 1.0f; u->cost = 120; u->money = 0;
+            u->knockChance = 0.6f;
             break;
         case UNIT_CAT_HEAVY:   // 巨無霸貓：血厚攻擊高，但很慢
-            u->maxHp = 600;   u->attack = 30;  u->speed = 35.0f;
-            u->range = 40.0f; u->cooldown = 1.2f; u->cost = 250; u->money = 0;
+            u->maxHp = 1000;   u->attack = 90;  u->speed = 45.0f;
+            u->range = 40.0f; u->cooldown = 1.8f; u->cost = 300; u->money = 0;
+            u->isAoe = true;
             break;
         case UNIT_CAT_AOE:     // 砲擊貓：範圍攻擊（一次打範圍內所有敵人）
-            u->maxHp = 150;   u->attack = 12;  u->speed = 45.0f;
+            u->maxHp = 150;   u->attack = 18;  u->speed = 45.0f;
             u->range = 120.0f; u->cooldown = 1.5f; u->cost = 200; u->money = 0;
             u->isAoe = true;
             break;
@@ -61,13 +62,16 @@ static void unit_set_stats(Unit *u, UnitType type)
         case UNIT_CAT_HEALER:  // 補血貓：不攻擊、治療友軍（C：行為多樣化）
             u->maxHp = 90;   u->attack = 0;  u->speed = 45.0f;
             u->range = 150.0f; u->cooldown = 1.5f; u->cost = 100;
-            u->healPower = 20;  // 每次治療量（改為後方支援後生存力大增，調降以維持平衡）
+            u->healPower = 10;  // 每次治療量（改為後方支援後生存力大增，調降以維持平衡）
             break;
         case UNIT_ENEMY:       // 敵方單位（基礎值，實際由 tier 覆蓋）
+            // 掉金 100 只是預設值：實際出怪的敵人會被 unit_apply_enemy_tier()
+            // 依 tier 覆蓋成各級自己的掉金數值。
             u->maxHp = 120;  u->attack = 12; u->speed = 55.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0; u->money = 100;
             break;
         case UNIT_ENEMY_STRONG: // 強敵：血厚、攻高、稍慢（第二關起出現）
+            // 強敵不走 tier 分級，掉金固定 250。
             u->maxHp = 400;  u->attack = 20; u->speed = 45.0f;
             u->range = 50.0f;  u->cooldown = 1.0f; u->cost = 0; u->money = 250;
             break;
@@ -77,6 +81,7 @@ static void unit_set_stats(Unit *u, UnitType type)
 // 依強度分級設定敵方屬性（placeholder）。
 // ★ character 分支請在此細化各級敵人的實際設計（可改成不同兵種/技能）。
 // 以基礎敵人（HP120 / ATK12 / SPD55）為基準，依 tier 縮放。
+// 各 tier 的「擊殺掉金」也在这里設定（u->money），想調整直接改各 case 的數值。
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier)
 {
     u->tier = (int)tier;
@@ -185,30 +190,30 @@ Unit unit_stats_preview(UnitType type)
 // 索引＝UnitType（用列舉值當索引，不怕順序寫錯）。
 // 原則：血厚的貓 HP 加得多、輸出貓攻擊加得多；補血貓攻擊加 0（本來就不攻擊）。
 static const int healthPerLevel[NUM_PLAYER_CATS] = {
-    [UNIT_CAT_BASIC]  = 8,    // 基本貓：均衡
-    [UNIT_CAT_TANK]   = 18,   // 坦克貓：血厚，HP 加最多
-    [UNIT_CAT_RANGED] = 6,    // 遠程貓：血薄，HP 加少
+    [UNIT_CAT_BASIC]  = 10,    // 基本貓：均衡
+    [UNIT_CAT_TANK]   = 60,   // 坦克貓：血厚，HP 加最多
+    [UNIT_CAT_RANGED] = 8,    // 遠程貓：血薄，HP 加少
     [UNIT_CAT_HEALER] = 8,    // 補血貓：只吃 HP 加成
-    [UNIT_CAT_BATTLE] = 12,   // 戰鬥貓：中量
+    [UNIT_CAT_BATTLE] = 15,   // 戰鬥貓：中量
     [UNIT_CAT_SLOW]   = 10,   // 冰凍貓
     [UNIT_CAT_FREEZE] = 8,    // 雷擊貓
     [UNIT_CAT_KNOCK]  = 10,   // 擊飛貓
-    [UNIT_CAT_HEAVY]  = 30,   // 巨無霸貓：HP 加最多
+    [UNIT_CAT_HEAVY]  = 60,   // 巨無霸貓：HP 加最多
     [UNIT_CAT_AOE]    = 10,   // 砲擊貓
     [UNIT_CAT_WIND]   = 12,   // 風暴貓
     [UNIT_CAT_DOUBLE] = 10,   // 連擊貓
 };
 
 static const int attackPerLevel[NUM_PLAYER_CATS] = {
-    [UNIT_CAT_BASIC]  = 2,    // 基本貓
+    [UNIT_CAT_BASIC]  = 3,    // 基本貓
     [UNIT_CAT_TANK]   = 1,    // 坦克貓：本來攻擊就低，加少
     [UNIT_CAT_RANGED] = 2,    // 遠程貓
     [UNIT_CAT_HEALER] = 0,    // 補血貓：不攻擊，加 0
-    [UNIT_CAT_BATTLE] = 3,    // 戰鬥貓：攻擊加最多之一
+    [UNIT_CAT_BATTLE] = 4,    // 戰鬥貓：攻擊加最多之一
     [UNIT_CAT_SLOW]   = 2,    // 冰凍貓
     [UNIT_CAT_FREEZE] = 2,    // 雷擊貓
     [UNIT_CAT_KNOCK]  = 2,    // 擊飛貓
-    [UNIT_CAT_HEAVY]  = 5,    // 巨無霸貓：攻擊加最多
+    [UNIT_CAT_HEAVY]  = 7,    // 巨無霸貓：攻擊加最多
     [UNIT_CAT_AOE]    = 3,    // 砲擊貓
     [UNIT_CAT_WIND]   = 3,    // 風暴貓
     [UNIT_CAT_DOUBLE] = 2,    // 連擊貓（每段都吃加成，實際輸出 ×2）

@@ -169,6 +169,23 @@ static void draw_resources(const Game *g)
     draw_text(buf, x, y, 20, (Color){ 90, 200, 170, 255 });
 }
 
+// 粗體文字：raylib 的字型沒有粗體字重，改用「偽粗體」——
+// 把同一行字在上下左右各偏移 1 像素重繪，筆畫疊在一起就看起來變粗。
+static void draw_text_bold(const char *text, int x, int y, int fontSize, Color color)
+{
+    draw_text(text, x - 1, y,     fontSize, color);
+    draw_text(text, x + 1, y,     fontSize, color);
+    draw_text(text, x,    y - 1,  fontSize, color);
+    draw_text(text, x,    y + 1,  fontSize, color);
+    draw_text(text, x,    y,      fontSize, color);
+}
+
+// 粗體版量測寬度（偽粗體不影響寬度，直接沿用一般量測）
+static int measure_text_bold(const char *text, int fontSize)
+{
+    return measure_text(text, fontSize);
+}
+
 // ===== 像素貼圖 =====
 // 延遲載入 assets/*.png，使用 POINT 過濾保持像素銳利。
 // tint 為攻擊狀態的紅色調色版（載入時一次性產生）。
@@ -677,6 +694,7 @@ int spawn_button_hit(float mx, float my, const Game *g)
 #define MAIN_BTN_H 80
 #define MAIN_BTN_GAP 20
 #define MAIN_BTN_Y0 280.0f
+#define MAIN_BTN_COUNT 3   // 選擇角色 / 開始遊戲 / 貓咪抽蛋
 
 // 第 i 個主選單按鈕矩形（0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋）
 static Rectangle main_button_rect(int i)
@@ -873,13 +891,13 @@ static void draw_menu(void)
     draw_text(sub, (SCREEN_WIDTH - sw) / 2, 232, 24, (Color){ 110, 110, 140, 255 });
 
     // 三顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋（升級已合併到角色選擇畫面）
-    const char *labels[3] = { "選擇角色", "開始遊戲", "貓咪抽蛋" };
-    Color accents[3] = {
+    const char *labels[MAIN_BTN_COUNT] = { "選擇角色", "開始遊戲", "貓咪抽蛋" };
+    Color accents[MAIN_BTN_COUNT] = {
         { 120, 200, 140, 255 },  // 選擇角色：綠
         { 90, 160, 230, 255 },   // 開始遊戲：藍
         { 175, 115, 220, 255 },  // 貓咪抽蛋：紫
     };
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < MAIN_BTN_COUNT; i++)
     {
         Rectangle r = main_button_rect(i);
         bool hover = CheckCollisionPointRec(mouse, r);
@@ -1350,11 +1368,12 @@ int menu_gacha_hit(float mx, float my)
     return -1;
 }
 
-// 公開給 main.c：判斷滑鼠點到哪個主選單按鈕，0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 無則 -1
+// 公開給 main.c：判斷滑鼠點到哪個主選單按鈕，
+// 0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 無則 -1
 int menu_main_hit(float mx, float my)
 {
     Vector2 p = { mx, my };
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < MAIN_BTN_COUNT; i++)
     {
         if (CheckCollisionPointRec(p, main_button_rect(i)))
             return i;
@@ -1931,6 +1950,11 @@ void game_render(const Game *g)
     int mw = measure_text(buf, 24);
     draw_text(buf, SCREEN_WIDTH - mw - 20, 10, 24, GOLD);
 
+    // 共用經驗池：右上角、金錢下方（粗體）
+    snprintf(buf, sizeof(buf), "經驗: %d", g->exp);
+    int ew2 = measure_text_bold(buf, 20);
+    draw_text_bold(buf, SCREEN_WIDTH - ew2 - 20, 42, 20, (Color){ 90, 200, 170, 255 });
+
     // 錢包升級按鈕（左下角圓形）：顯示等級與下一級費用
     {
         Vector2 wmouse = GetMousePosition();
@@ -1993,10 +2017,10 @@ void game_render(const Game *g)
         int tw = measure_text(msg, 40);
         draw_text(msg, (SCREEN_WIDTH - tw) / 2, 280, 40, win ? GOLD : RED);
 
-        // 勝利結算：顯示本次獲得的貓罐頭（及極低機率掉落的角色）
+        // 勝利結算：顯示本次獲得的貓罐頭＋經驗（及極低機率掉落的角色）
         if (win)
         {
-            char rBuf[96];
+            char rBuf[128];
             if (g->rewardCat >= 0)
                 snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭、掉落：%s、%d 經驗",
                          g->rewardTokens, unit_name((UnitType)g->rewardCat), g->rewardExp);

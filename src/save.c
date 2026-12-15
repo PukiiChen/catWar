@@ -13,7 +13,8 @@
 
 #define SAVE_FILE "save.dat"
 
-// 預設值：罐頭 0、錢包 1 級；基本/坦克/遠程三隻貓預設解鎖；難度全未通關。
+// 預設值：罐頭 0、錢包 1 級；基本/坦克/遠程三隻貓預設解鎖；難度全未通關；
+// 經驗 0、所有貓 1 級。
 static void save_defaults(Game *g)
 {
     g->tokens = 0;
@@ -70,8 +71,9 @@ void save_load(Game *g)
         for (int i = 0; i < NUM_PLAYER_CATS && ok; i++)
             ok = (fscanf(f, "%d", &levels[i]) == 1);
     }
+
     fclose(f);
-    if (!ok) return; // 讀取不完整：用預設值
+    if (!ok) return; // 前三段讀取不完整：用預設值
 
     g->tokens = (tokens > 0) ? tokens : 0;
     g->walletLevel = 1; // 錢包等級不持久化，每場比賽重置

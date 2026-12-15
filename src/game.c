@@ -15,6 +15,7 @@
 #define KNOCKBACK_DIST   100.0f   // 擊飛水平距離
 #define KNOCK_ANGLE_DEG   15.0f   // 擊飛拋射角度（離地仰角）
 #define FINAL_PHASE_HP    0.20f   // 敵方基地血量低於 20% 時停止出怪（最終階段，避免死結）
+#define SPAWN_BEHIND_BASE 50.0f   // 出生點：自家基地「後方」50 處（基地背對戰場那一側）
 
 static void game_on_victory(Game *g); // 前置宣告：勝利結算（發獎勵、標記通關）
 
@@ -73,11 +74,12 @@ void game_init(Game *g, Difficulty diff)
     g->activeEvent = -1;
     g->eventBannerTime = 0.0f;
 
-    // 注意：meta 欄位（walletLevel/tokens/catUnlocked/diffCleared）不在這裡重設，
-    // 由 save_load() 於啟動時載入、game_meta_defaults() 提供預設值，
-    // 避免同場次內重新 game_init（重來）時把解鎖進度洗掉。
+    // 注意：meta 欄位（walletLevel/tokens/catUnlocked/diffCleared/exp/catLevel）
+    // 不在這裡重設，由 save_load() 於啟動時載入、game_meta_defaults() 提供預設值，
+    // 避免同場次內重新 game_init（重來）時把解鎖進度與等級洗掉。
     g->rewardTokens = 0;
     g->rewardCat = -1;
+    g->rewardExp = 0;
     g->gachaLast = -3; // 還沒抽過
     g->catDetail = -1; // 角色選擇詳細面板：關閉
     g->catScroll = 0;  // 角色選擇卡片捲動：歸零
@@ -142,7 +144,7 @@ void game_spawnEnemyBehavior(Game *g, UnitType type, EnemyTier tier, UnitBehavio
     Unit *u = &g->units[slot];
     // 出生點加微小隨機偏移：避免同一幀生成多隻（如突襲波次）時全部疊在同一座標，
     // 導致排隊邏輯（只擋「嚴格在前」的友軍）無法拉開、整團黏住。
-    float x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);
+    float x = g->enemyBase.x - SPAWN_BEHIND_BASE + (float)(rand() % 17 - 8);
     unit_init(u, type, 1, x, GROUND_Y);  // 往右移動
 
     // 只有基礎敵人才套用強度分級與難度倍率；
@@ -236,16 +238,16 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     if (slot < 0) return; // 已達單位上限
 
     Unit *u = &g->units[slot];
-    // 我方基地在右側→往前(左)生成、往左走；敵方基地在左側→往前(右)生成、往右走
+    // 我方基地在右側→從基地後方(更右)生成、往左走；敵方基地在左側→從基地後方(更左)生成、往右走
     float x, dir;
     // 出生點加微小隨機偏移：避免同一幀生成多隻時全部疊在同一座標，
     // 導致排隊邏輯（只擋「嚴格在前」的友軍）無法拉開、整團黏住。
-    if (side == 1) { x = g->playerBase.x - 60.0f + (float)(rand() % 17 - 8); dir = -1; }
-    else           { x = g->enemyBase.x + 60.0f + (float)(rand() % 17 - 8);  dir = 1; }
+    if (side == 1) { x = g->playerBase.x + SPAWN_BEHIND_BASE + (float)(rand() % 17 - 8); dir = -1; }
+    else           { x = g->enemyBase.x - SPAWN_BEHIND_BASE + (float)(rand() % 17 - 8);  dir = 1; }
     unit_init(u, type, dir, x, GROUND_Y);
 
     // 玩家方：套用該貓的等級加成（HP／攻擊固定成長，見 unit.c）
-    if (side == 1)
+    if (side == 1 && type >= 0 && type < NUM_PLAYER_CATS)
     {
         unit_apply_level(u, g->catLevel[type]);
 
@@ -361,6 +363,14 @@ static void update_unit(Game *g, Unit *u, float dt)
     // 特殊效果計時遞減
     if (u->slowTimer > 0.0f)   u->slowTimer -= dt;
     if (u->freezeTimer > 0.0f) u->freezeTimer -= dt;
+
+    // 停止中：完全無法行動——不能移動、不能攻擊（補血/突進也一併停用），
+    // 直接跳過本幀所有行動（Cooldown 暫停計時；兩段攻擊的第二段延到解除後才打）
+    if (u->freezeTimer > 0.0f)
+    {
+        u->isAttacking = false;
+        return;
+    }
 
     // 2 段攻擊：第二段計時，時間到就打出第二下
     if (u->hit2Timer > 0.0f)
@@ -567,7 +577,7 @@ static void update_unit(Game *g, Unit *u, float dt)
     {
         float spd = u->speed;
         if (u->slowTimer > 0.0f)   spd = 1.0f; // 緩速中：速度強制變為 1
-        if (u->freezeTimer > 0.0f) spd = 0.0f; // 停止中：無法移動
+        // （停止效果已在前面提前 return，不會走到這裡）
         
         // 檢查是否已在攻擊範圍內（如果是，停止移動）
         bool inRange = (target && bestDist <= u->range);
@@ -803,7 +813,7 @@ int game_gacha(Game *g)
     return pick;
 }
 
-// 勝利結算：發貓罐頭、經驗值、低機率直接掉貓、標記難度通關。
+// 勝利結算：發貓罐頭、發經驗、極低機率直接掉貓、標記難度通關。
 // 特殊關卡罐頭掉落加倍（獎勵更丰富）。
 // 呼叫端負責 save_save() 持久化。
 static void game_on_victory(Game *g)
@@ -820,11 +830,11 @@ static void game_on_victory(Game *g)
     g->rewardTokens = tokenBase;
     g->tokens += g->rewardTokens;
 
-    // 勝利獲得經驗存入共用經驗池（供「升級」畫面花用）
+    // 勝利獲得經驗存入共用經驗池（供角色選擇畫面「升級」花用）
     g->rewardExp = expBase;
     g->exp += g->rewardExp;
 
-    // 低機率直接掉落一隻未解鎖的貓（普通關 5% 機率）
+    // 極低機率直接掉落一隻未解鎖的貓（普通關 5% 機率）
     g->rewardCat = -1;
     if (((float)(rand() % 10000)) < CAT_DROP_CHANCE * 10000.0f)
     {

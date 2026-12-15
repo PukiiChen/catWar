@@ -157,7 +157,7 @@ typedef struct {
     float slowChance;      // 命中時「緩速」機率（0～1）
     float slowDuration;    // 緩速持續秒數（期間速度強制變為 1）
     float freezeChance;    // 命中時「停止」機率（0～1）
-    float freezeDuration;  // 停止持續秒數（期間無法移動）
+    float freezeDuration;  // 停止持續秒數（期間無法移動也無法攻擊）
     float knockChance;     // 命中時「擊飛」機率（0～1）
     bool  isAoe;           // 範圍攻擊：一次攻擊範圍內所有敵人
 
