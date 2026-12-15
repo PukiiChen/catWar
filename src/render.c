@@ -1,6 +1,6 @@
 ﻿// render.c - 繪製
-// 像素貼圖（assets/*.png）優先：背景、基地、貓咪、UI 按鈕/頂部列；
-// 無貼圖的類型（其他 8 種玩家貓、強敵）退回色塊繪製。
+// 像素貼圖（assets/*.png）：背景、基地、UI 按鈕/頂部列。
+// 貓咪統一使用「貓臉」風格繪製（圓臉＋耳朵＋鬍鬚），轉蛋／角色選擇／戰鬥場景一致。
 #include "raylib.h"
 #include "game.h"
 #include "difficulty.h"
@@ -130,7 +130,6 @@ typedef struct {
 
 static Sprite sprBg, sprTopbar, sprButton;
 static Sprite sprBase[2];          // 0=玩家基地, 1=敵方基地
-static Sprite sprCat[4];           // 索引 = UnitType（basic/tank/ranged/enemy）
 static bool assetsTried = false;
 
 static bool load_sprite(const char *path, Sprite *out, bool makeTint)
@@ -188,10 +187,6 @@ static void init_assets(void)
     load_sprite("assets/ui_button.png",   &sprButton,  false);
     load_sprite("assets/base_player.png", &sprBase[0], false);
     load_sprite("assets/base_enemy.png",  &sprBase[1], false);
-    load_sprite("assets/cat_basic.png",   &sprCat[UNIT_CAT_BASIC],  true);
-    load_sprite("assets/cat_tank.png",    &sprCat[UNIT_CAT_TANK],   true);
-    load_sprite("assets/cat_ranged.png",  &sprCat[UNIT_CAT_RANGED], true);
-    load_sprite("assets/cat_enemy.png",   &sprCat[UNIT_ENEMY],      true);
 }
 
 // 繪製單張貼圖：錨點為底部中心 (cx, bottomY)，dir=-1 水平翻轉。
@@ -335,78 +330,64 @@ static Color enemy_color(const Unit *u)
     return tierColors[t];
 }
 
-// 繪製單一單位（貼圖優先，無貼圖退回色塊）＋ 血量條
-// 敵方：體型隨 tier 變大（tier1 最小～王最大），行為標記（十字/尖刺/星星）疊在貼圖上。
-// 有貼圖的類型：basic/tank/ranged/enemy（兩幀行走動畫、攻擊時定格＋紅色調）。
+// 繪製單一單位（貓臉風格）＋ 血量條
+// 敵方：體型隨 tier 變大（tier0 最小～王最大），行為標記（十字/尖刺/星星）疊在貓臉上。
 static void draw_unit(const Unit *u)
 {
     if (!u->alive) return;
 
-    const Sprite *spr = &sprCat[u->type];
-    bool hasSpr = spr->ok;
-
-    // 身體尺寸：貼圖類型用貼圖格尺寸（敵方隨 tier 縮放）；色塊類型沿用原尺寸。
-    int w, h;
+    // 貓臉尺寸：玩家貓 48px，敵方隨 tier 縮放（26~46px）
+    int size;
     if (u->type == UNIT_ENEMY)
     {
-        w = h = 26 + u->tier * 5;   // tier1=26 ... 王=46
-    }
-    else if (hasSpr)
-    {
-        w = h = 48;                 // 貼圖格 48x48
+        size = 26 + u->tier * 5;   // tier0=26 ... tier4=46
     }
     else
     {
-        w = h = 30;
+        size = 48;
     }
-    Rectangle body = { u->x - w / 2.0f, u->y - h, (float)w, (float)h };
 
-    if (hasSpr)
-    {
-        // 行走動畫：兩幀循環；攻擊時定格並套紅色調
-        int frame = u->isAttacking ? 0
-                  : (int)(GetTime() * 4.0f + u->x * 0.1f) % 2;
-        float scale = (float)w / 48.0f;
-        draw_sprite(spr, 48, 48, frame, u->x, u->y, scale,
-                    u->direction < 0 ? -1 : 1, u->isAttacking, WHITE);
-    }
-    else
-    {
-        Color c = (u->type == UNIT_ENEMY) ? enemy_color(u) : unit_color(u->type);
-        DrawRectangleRec(body, c);
-        DrawRectangleLines((int)body.x, (int)body.y, w, h, DARKGRAY);
+    // 貓臉中心座標（u->y 是地面，臉中心在地面之上 size/2）
+    int cx = (int)u->x;
+    int cy = (int)(u->y - size / 2.0f);
 
-        // 朝向標記：在「面朝的那一側」畫一個深色小三角（鼻子），
-        // 讓角色看得出面對對手的方向。direction<0 朝左、>0 朝右。
+    // 繪製貓臉
+    draw_cat_face(u->type, cx, cy, size);
+
+    // 身體矩形（用於血條、狀態效果、行為標記定位）
+    Rectangle body = { u->x - size / 2.0f, u->y - size, (float)size, (float)size };
+    int w = size, h = size;
+
+    // 朝向標記：在「面朝的那一側」畫一個深色小三角，
+    // 讓角色看得出面對對手的方向。direction<0 朝左、>0 朝右。
+    {
+        float midY = body.y + h / 2.0f;
+        float noseLen = 6.0f;   // 三角突出長度
+        float half = 4.0f;      // 三角底邊半高
+        Color nose = (Color){ 40, 40, 50, 255 };
+        if (u->direction < 0)
         {
-            float midY = body.y + h / 2.0f;
-            float noseLen = 7.0f;   // 三角突出長度
-            float half = 5.0f;      // 三角底邊半高
-            Color nose = (Color){ 40, 40, 50, 255 };
-            if (u->direction < 0)
-            {
-                // 朝左：頂點在左側外，底邊貼在左緣（頂點順時針，避免背面剔除）
-                DrawTriangle(
-                    (Vector2){ body.x - noseLen, midY },
-                    (Vector2){ body.x, midY + half },
-                    (Vector2){ body.x, midY - half },
-                    nose);
-            }
-            else
-            {
-                // 朝右：頂點在右側外，底邊貼在右緣
-                DrawTriangle(
-                    (Vector2){ body.x + w + noseLen, midY },
-                    (Vector2){ body.x + w, midY - half },
-                    (Vector2){ body.x + w, midY + half },
-                    nose);
-            }
+            // 朝左：頂點在左側外，底邊貼在左緣
+            DrawTriangle(
+                (Vector2){ body.x - noseLen, midY },
+                (Vector2){ body.x, midY + half },
+                (Vector2){ body.x, midY - half },
+                nose);
         }
-
-        // 攻擊狀態提示（紅色邊框）
-        if (u->isAttacking)
-            DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
+        else
+        {
+            // 朝右：頂點在右側外，底邊貼在右緣
+            DrawTriangle(
+                (Vector2){ body.x + w + noseLen, midY },
+                (Vector2){ body.x + w, midY - half },
+                (Vector2){ body.x + w, midY + half },
+                nose);
+        }
     }
+
+    // 攻擊狀態提示（紅色邊框）
+    if (u->isAttacking)
+        DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
 
     // 敵方角色標記：補血→白色十字、突進→頭上尖刺、tier 標記→星星
     // （貼圖與色塊路徑都畫，讓敵方行為一眼可辨）
@@ -461,20 +442,12 @@ static void draw_unit(const Unit *u)
                       (Color){ 0, 0, 0, 70 });
     }
 
-    // 血量條（貼圖時寬度貼合實際內容、水平對準貓頭正上方）
+    // 血量條（置中在貓頭正上方）
     float ratio = (float)u->hp / u->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
     int barW = w;
     int barH = 4;
-    float cxOff = 0.0f;
-    if (hasSpr && spr->contentW > 0)
-    {
-        barW = spr->contentW * (int)((float)w / 48.0f);
-        // 貼圖內容中心相對格心的偏移（翻轉時鏡像），讓血條正好在頭上
-        cxOff = (float)(spr->contentCx - 24) * ((float)w / 48.0f)
-              * (u->direction < 0 ? -1.0f : 1.0f);
-    }
-    int bx = (int)(u->x + cxOff - barW / 2.0f);
+    int bx = (int)(u->x - barW / 2.0f);
     int by = (int)(u->y - h) - 8;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, GREEN);
@@ -601,23 +574,15 @@ static void draw_spawn_buttons(const Game *g)
         if (hover && enabled) border = WHITE;
         DrawRectangleLinesEx(r, 3, border);
 
-        // 貓咪圖示：有貼圖用第一幀（48x48），無貼圖退回色塊
-        if (sprCat[ut].ok)
-        {
-            float iconCx = r.x + 8 + 24;                    // 圖示區左側置中
-            float iconBottom = r.y + (BUTTON_H - 48) / 2.0f + 48;
-            Color mod = affordable ? WHITE : (Color){ 110, 110, 120, 255 };
-            draw_sprite(&sprCat[ut], 48, 48, 0, iconCx, iconBottom,
-                        1.0f, 1, false, mod);
-        }
-        else
+        // 貓咪圖示：貓臉（直徑 42px，左側置中）
         {
             int iconSize = 42;
-            Rectangle icon = { r.x + 12, r.y + (BUTTON_H - iconSize) / 2.0f,
-                               (float)iconSize, (float)iconSize };
-            Color iconColor = affordable ? unit_color(ut) : (Color){ 90, 90, 90, 255 };
-            DrawRectangleRec(icon, iconColor);
-            DrawRectangleLinesEx(icon, 2, DARKGRAY);
+            int iconCx = (int)(r.x + 12 + iconSize / 2.0f);
+            int iconCy = (int)(r.y + BUTTON_H / 2.0f);
+            draw_cat_face(ut, iconCx, iconCy, iconSize);
+            // 買不起：疊加灰色半透明覆蓋，表示無法使用
+            if (!affordable)
+                DrawCircle(iconCx, iconCy, iconSize / 2.0f, (Color){ 90, 90, 90, 120 });
         }
 
         // 名稱
@@ -875,11 +840,13 @@ static void draw_cat_select(const Game *g)
         if (hover) border = WHITE;
         DrawRectangleLinesEx(r, 3, border);
 
-        // 色塊圖示（上方置中）
-        int sw = 44;
-        Rectangle swatch = { r.x + (CAT_CARD_W - sw) / 2.0f, r.y + 12, (float)sw, (float)sw };
-        DrawRectangleRec(swatch, unit_color(ct));
-        DrawRectangleLinesEx(swatch, 2, DARKGRAY);
+        // 貓臉圖示（上方置中，直徑 50px）
+        {
+            int faceSize = 50;
+            int faceCx = (int)(r.x + CAT_CARD_W / 2.0f);
+            int faceCy = (int)(r.y + 12 + faceSize / 2.0f);
+            draw_cat_face(ct, faceCx, faceCy, faceSize);
+        }
 
         // 名稱
         const char *name = unit_name(ct);
