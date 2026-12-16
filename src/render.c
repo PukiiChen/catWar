@@ -535,9 +535,23 @@ static void draw_unit(const Unit *u)
     Rectangle body = { u->x - size / 2.0f, u->y - size, (float)size, (float)size };
     int w = size, h = size;
 
-    // 攻擊狀態提示（紅色邊框）
+    // 貓可見內容中心的 X（世界座標）：貼圖內容水平中心相對格心的偏移（翻轉時鏡像）。
+    float cxOff = 0.0f;
+    if (hasSprite && sprCat[u->type].contentW > 0)
+        cxOff = (float)(sprCat[u->type].contentCx - 24) * (size / 48.0f)
+              * (u->direction < 0 ? -1.0f : 1.0f);
+    float contentX = u->x + cxOff;
+
+    // 血條 X 錨點：敵方＝內容中心；玩家貓＝再往右偏移 48px。
+    float anchorX = contentX;
+    if (u->type != UNIT_ENEMY)
+        anchorX += 48;
+
+    // 攻擊狀態提示（紅色邊框）：垂直中線（X）對準貓的可見內容中心 contentX。
+    // 敵方的 contentX 即血條中線（anchorX），故紅框與血條中線對齊；
+    // 玩家貓紅框仍包住本體（不隨血條 +48 偏移）。
     if (u->isAttacking)
-        DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
+        DrawRectangleLines((int)(contentX - (w + 4) / 2.0f), (int)body.y - 2, w + 4, h + 4, RED);
 
     // 敵方角色標記：補血→白色十字、突進→頭上尖刺、tier 標記→星星
     // （貼圖與色塊路徑都畫，讓敵方行為一眼可辨）
@@ -592,19 +606,12 @@ static void draw_unit(const Unit *u)
                       (Color){ 0, 0, 0, 70 });
     }
 
-    // 血量條（置中在貓頭正上方）
+    // 血量條（置中在貓頭正上方；X 錨點與攻擊紅框共用 anchorX）
     float ratio = (float)u->hp / u->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
     int barW = 48;   // 血條寬度固定 48px（所有貓一致）
     int barH = 4;
-    // 貼圖內容中心相對格心的偏移（翻轉時鏡像），讓血條正好在頭上
-    float cxOff = 0.0f;
-    if (hasSprite && sprCat[u->type].contentW > 0)
-        cxOff = (float)(sprCat[u->type].contentCx - 24) * (size / 48.0f)
-              * (u->direction < 0 ? -1.0f : 1.0f);
-    int bx = (int)(u->x + cxOff - barW / 2.0f);
-    if (u->type != UNIT_ENEMY)
-        bx += 48;   // 玩家貓血條往右偏移 48px
+    int bx = (int)(anchorX - barW / 2.0f);
     int by = (int)(u->y - h) - 8;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, GREEN);
