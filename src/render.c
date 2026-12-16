@@ -547,12 +547,6 @@ static void draw_unit(const Unit *u)
     if (u->type != UNIT_ENEMY)
         anchorX += 48;
 
-    // 攻擊狀態提示（紅色邊框）：垂直中線（X）對準貓的可見內容中心 contentX。
-    // 敵方的 contentX 即血條中線（anchorX），故紅框與血條中線對齊；
-    // 玩家貓紅框仍包住本體（不隨血條 +48 偏移）。
-    if (u->isAttacking)
-        DrawRectangleLines((int)(contentX - (w + 4) / 2.0f), (int)body.y - 2, w + 4, h + 4, RED);
-
     // 敵方角色標記：補血→白色十字、突進→頭上尖刺、tier 標記→星星
     // （貼圖與色塊路徑都畫，讓敵方行為一眼可辨）
     if (u->type == UNIT_ENEMY)
