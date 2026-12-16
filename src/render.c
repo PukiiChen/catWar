@@ -535,33 +535,6 @@ static void draw_unit(const Unit *u)
     Rectangle body = { u->x - size / 2.0f, u->y - size, (float)size, (float)size };
     int w = size, h = size;
 
-    // 朝向標記：在「面朝的那一側」畫一個深色小三角，
-    // 讓角色看得出面對對手的方向。direction<0 朝左、>0 朝右。
-    {
-        float midY = body.y + h / 2.0f;
-        float noseLen = 6.0f;   // 三角突出長度
-        float half = 4.0f;      // 三角底邊半高
-        Color nose = (Color){ 40, 40, 50, 255 };
-        if (u->direction < 0)
-        {
-            // 朝左：頂點在左側外，底邊貼在左緣
-            DrawTriangle(
-                (Vector2){ body.x - noseLen, midY },
-                (Vector2){ body.x, midY + half },
-                (Vector2){ body.x, midY - half },
-                nose);
-        }
-        else
-        {
-            // 朝右：頂點在右側外，底邊貼在右緣
-            DrawTriangle(
-                (Vector2){ body.x + w + noseLen, midY },
-                (Vector2){ body.x + w, midY - half },
-                (Vector2){ body.x + w, midY + half },
-                nose);
-        }
-    }
-
     // 攻擊狀態提示（紅色邊框）
     if (u->isAttacking)
         DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
@@ -630,6 +603,8 @@ static void draw_unit(const Unit *u)
         cxOff = (float)(sprCat[u->type].contentCx - 24) * (size / 48.0f)
               * (u->direction < 0 ? -1.0f : 1.0f);
     int bx = (int)(u->x + cxOff - barW / 2.0f);
+    if (u->type != UNIT_ENEMY)
+        bx += 48;   // 玩家貓血條往右偏移 48px
     int by = (int)(u->y - h) - 8;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, GREEN);
