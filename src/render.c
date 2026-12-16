@@ -252,6 +252,8 @@ typedef struct {
     bool ok;
     int contentW;   // alpha 內容寬（像素），血條貼合用
     int contentCx;  // alpha 內容水平中心（像素），血條對準頭部用
+    int contentH;   // alpha 內容高（像素），身高正規化用
+    float normScale; // 身高正規化縮放（以最高貓為基準，其餘等比例放大）
 } Sprite;
 
 static Sprite sprBg, sprTopbar, sprButton;
@@ -275,17 +277,34 @@ static bool load_sprite(const char *path, Sprite *out, bool makeTint)
     // 其他格式（如 bg 的 R8G8B8，3 bytes/像素）若照 4 bytes 讀會越界。
     out->contentW = 0;
     out->contentCx = 0;
+    out->contentH = 0;
+    out->normScale = 1.0f;
     if (img.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
     {
         const unsigned char *p = (const unsigned char *)img.data;
         int frameW = img.width / 2;          // 兩幀表：單格寬
         int minX = frameW, maxX = -1;
+        int minY = img.height, maxY = -1;
+        // 水平範圍沿用 alpha>0（血條貼合貓身）；
+        // 垂直範圍用 alpha>=128（實心貓身），避免邊緣半透明雜訊，
+        // 供「身高正規化」：所有貓以最高者為基準等比例對齊。
         for (int y = 0; y < img.height; y++)
             for (int x = 0; x < frameW; x++)
-                if (p[(y * img.width + x) * 4 + 3] > 0)
-                { if (x < minX) minX = x; if (x > maxX) maxX = x; }
-        out->contentW = (maxX >= minX) ? (maxX - minX + 1) : 0;
-        out->contentCx = (maxX >= minX) ? (minX + maxX) / 2 : frameW / 2;
+            {
+                unsigned char a = p[(y * img.width + x) * 4 + 3];
+                if (a > 0)  { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+                if (a >= 128) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
+            }
+        if (maxX >= minX)
+        {
+            out->contentW = maxX - minX + 1;
+            out->contentCx = (minX + maxX) / 2;
+        }
+        else
+        {
+            out->contentCx = frameW / 2;
+        }
+        out->contentH = (maxY >= minY) ? (maxY - minY + 1) : 0;
     }
 
     if (makeTint)
@@ -318,6 +337,17 @@ static void init_assets(void)
     load_sprite("assets/cat_tank.png",    &sprCat[UNIT_CAT_TANK],   true);
     load_sprite("assets/cat_ranged.png",  &sprCat[UNIT_CAT_RANGED], true);
     load_sprite("assets/cat_enemy.png",   &sprCat[UNIT_ENEMY],      true);
+
+    // 身高正規化：以「最高的貓」為基準，其餘等比例放大到相同可見高度。
+    // 取所有已載入貓咪貼圖的最大 contentH 當參考，個別縮放 = ref / 自身。
+    int refH = 0;
+    for (int i = 0; i < 14; i++)
+        if (sprCat[i].ok && sprCat[i].contentH > refH)
+            refH = sprCat[i].contentH;
+    if (refH > 0)
+        for (int i = 0; i < 14; i++)
+            if (sprCat[i].ok && sprCat[i].contentH > 0)
+                sprCat[i].normScale = (float)refH / (float)sprCat[i].contentH;
 }
 
 // 繪製單張貼圖：錨點為底部中心 (cx, bottomY)，dir=-1 水平翻轉。
@@ -328,6 +358,7 @@ static void draw_sprite(const Sprite *s, int frameW, int frameH, int frame,
                         bool useTint, Color mod)
 {
     if (!s->ok) return;
+    scale *= s->normScale;   // 身高正規化（非貓貼圖 normScale=1，不受影響）
     float w = frameW * scale, h = frameH * scale;
     Rectangle src = { (float)(frame * frameW), 0, (float)frameW, (float)frameH };
     Texture2D t = (useTint && s->tint.id != 0) ? s->tint : s->tex;
