@@ -502,21 +502,14 @@ static Color enemy_color(const Unit *u)
 }
 
 // 繪製單一單位（像素貼圖優先，無貼圖時退回幾何貓臉）＋ 血量條
-// 敵方：體型隨 tier 變大（tier0 最小～王最大），行為標記（十字/尖刺/星星）疊在貓臉上。
+// 所有貓統一 48px 身高；敵方強弱以顏色＋行為標記（十字/尖刺/星星）區分。
 static void draw_unit(const Unit *u)
 {
     if (!u->alive) return;
 
-    // 貓臉尺寸：玩家貓 48px，敵方隨 tier 縮放（26~46px）
-    int size;
-    if (u->type == UNIT_ENEMY)
-    {
-        size = 26 + u->tier * 5;   // tier0=26 ... tier4=46
-    }
-    else
-    {
-        size = 48;
-    }
+    // 貓臉尺寸：所有貓（玩家＋敵方）統一 48px，身高一致。
+    // 敵方tier的強弱改以顏色區分（enemy_color），不再縮小體型。
+    int size = 48;
 
     // 像素貼圖優先：有對應貼圖時繪製像素貓（保留 Y2K 美術），
     // 否則退回幾何貓臉。貼圖以 48x48 格放大到 size。
@@ -629,8 +622,7 @@ static void draw_unit(const Unit *u)
     // 血量條（置中在貓頭正上方）
     float ratio = (float)u->hp / u->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
-    int barW = (hasSprite && sprCat[u->type].contentW > 0)
-             ? sprCat[u->type].contentW * (size / 48) : w;
+    int barW = 48;   // 血條寬度固定 48px（所有貓一致）
     int barH = 4;
     // 貼圖內容中心相對格心的偏移（翻轉時鏡像），讓血條正好在頭上
     float cxOff = 0.0f;
