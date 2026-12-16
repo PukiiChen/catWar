@@ -8,17 +8,17 @@
 #include <stdio.h>
 
 // ===== 中文字型 =====
-// raylib 預設字型不支援中文，載入系統中文字型（Noto Sans TC）。
-// 由於 LoadFontEx 只載入指定的 codepoints，且手動列舉容易與字串實際碼位不一致，
-// 這裡改為「執行期掃描所有 UI 字串」自動收集 codepoint，確保 atlas 與文字完全吻合。
-// 字型依 UI 實際使用尺寸各載入一份 atlas，繪製時 1:1 取樣，避免縮放模糊。
-#define UI_FONT_SLOTS 8
-static Font uiFonts[UI_FONT_SLOTS];
-static int uiFontSizes[UI_FONT_SLOTS];
-static int uiFontCount = 0;
-static bool fontLoaded = false;
-
-static const int UI_FONT_SIZES[] = { 18, 20, 24, 40 };
+// raylib 預設字型不支援中文，載入系統中文字型（優先自帶 assets/font.ttf）。
+// 為了讓文字清晰銳利（不模糊、不像素化），字型依「實際請求的繪製尺寸」各自點陣化
+// 一份 atlas，繪製時 1:1 取樣、完全不縮放。相同尺寸只點陣化一次並快取。
+#define FONT_CACHE_MAX 32          // 最多快取幾種尺寸的字型
+static Font  fontCache[FONT_CACHE_MAX];
+static int   fontCacheSizes[FONT_CACHE_MAX];
+static int   fontCacheCount = 0;
+static bool  fontLoaded = false;   // 是否成功找到可用的中文字型
+static char  fontPath[256] = { 0 }; // 實際使用的字型檔案路徑
+static int   fontCps[1024];        // 要點陣化的 codepoint（ASCII + UI 字串掃描結果）
+static int   fontCpCount = 0;
 
 // 遊戲中所有會繪製的非 ASCII 文字（含標點），供收集 codepoint。
 // 注意：新增任何中文 UI 字串都必須加進這裡，否則字型 atlas 缺字會顯示 ?。
@@ -79,8 +79,11 @@ static const char *const ui_texts[] = {
     "掉落：%d 罐頭(x2)、%d 經驗",
     // 裸奔關戰前選擇
     "裸奔關：選擇出擊貓咪", "只能選 1 隻貓", "開始戰鬥", "請選擇一隻貓咪",
-    // 升級（合併到角色選擇）
+    // 升級（主選單獨立畫面＋角色選擇卡片按鈕）
     "等級", "升級", "經驗不足", "已滿級",
+    "貓咪升級", "花經驗幫貓咪升級", "經驗池: %d",
+    "點擊卡片花經驗升級", "Esc 返回", "升級 %d 經驗",
+    "HP %d→%d  攻擊 %d→%d", "HP %d   攻擊 %d",
 };
 
 // 解碼一個 UTF-8 字元，回傳 codepoint 並前進索引。
@@ -109,82 +112,98 @@ static void collect_cps(const char *s, int *cps, int *n)
     }
 }
 
+// 收集所有 UI 字串的非 ASCII codepoint（連同 ASCII 可印字字元），供 LoadFontEx 使用。
+static void collect_font_codepoints(void)
+{
+    fontCpCount = 0;
+    for (int c = 32; c <= 126; c++)
+        if (fontCpCount < 1024) fontCps[fontCpCount++] = c;
+    for (unsigned t = 0; t < sizeof(ui_texts) / sizeof(ui_texts[0]); t++)
+        collect_cps(ui_texts[t], fontCps, &fontCpCount);
+}
+
+// 初始化字型：決定字型檔案路徑（優先自帶 assets/font.ttf），並收集 codepoint。
 static void init_font(void)
 {
     static bool tried = false;
     if (tried) return;
     tried = true;
 
-    // codepoint 清單：ASCII 可_print 字元 + 掃描 UI 字串得到的非 ASCII 碼。
-    int cps[1024];
-    int n = 0;
-    for (int c = 32; c <= 126; c++) cps[n++] = c;
-
-    for (unsigned t = 0; t < sizeof(ui_texts) / sizeof(ui_texts[0]); t++)
-        collect_cps(ui_texts[t], cps, &n);
+    collect_font_codepoints();
 
     const char *paths[] = {
         "assets/font.ttf",                     // 自帶字型（優先）
         "C:/Windows/Fonts/NotoSansTC-VF.ttf",  // Noto Sans TC（繁中）
     };
-    const int sizeCount = (int)(sizeof(UI_FONT_SIZES) / sizeof(UI_FONT_SIZES[0]));
     for (int i = 0; i < 2; i++)
     {
         if (!FileExists(paths[i])) continue;
-        for (int s = 0; s < sizeCount && uiFontCount < UI_FONT_SLOTS; s++)
+        // 實際試載入一個尺寸，確認字型可用（損毀／不相容時退回下個路徑）
+        Font test = LoadFontEx(paths[i], 24, fontCps, fontCpCount);
+        if (test.texture.id != 0)
         {
-            Font f = LoadFontEx(paths[i], UI_FONT_SIZES[s], cps, n);
-            if (f.texture.id != 0)
-            {
-                SetTextureFilter(f.texture, TEXTURE_FILTER_POINT);
-                uiFonts[uiFontCount] = f;
-                uiFontSizes[uiFontCount] = UI_FONT_SIZES[s];
-                uiFontCount++;
-            }
+            UnloadFont(test);
+            snprintf(fontPath, sizeof(fontPath), "%s", paths[i]);
+            fontLoaded = true;
+            return;
         }
-        if (uiFontCount > 0) { fontLoaded = true; return; }
     }
-    fontLoaded = false; // 找不到中文字型，退回預設（中文會顯示 ?）
+    fontLoaded = false; // 找不到可用的中文字型（中文會顯示 ?）
 }
 
-// 選出與要求尺寸最接近的已載入 atlas（皆為 1:1 繪製，避免縮放模糊）
-static int pick_font(int fontSize)
+// 取得「指定尺寸」的字型（1:1 繪製、不縮放，確保清晰）。相同尺寸只載入一次並快取。
+static Font get_font(int size)
 {
-    int best = 0;
-    int bestDiff = uiFontSizes[0] > fontSize ? uiFontSizes[0] - fontSize : fontSize - uiFontSizes[0];
-    for (int i = 1; i < uiFontCount; i++)
+    // 快取中尋找完全符合的尺寸
+    for (int i = 0; i < fontCacheCount; i++)
+        if (fontCacheSizes[i] == size) return fontCache[i];
+
+    // 快取已滿：退回最接近的尺寸，避免無限載入
+    if (fontCacheCount >= FONT_CACHE_MAX)
     {
-        int diff = uiFontSizes[i] > fontSize ? uiFontSizes[i] - fontSize : fontSize - uiFontSizes[i];
-        if (diff < bestDiff) { best = i; bestDiff = diff; }
+        int best = 0;
+        int bestDiff = fontCacheSizes[0] > size ? fontCacheSizes[0] - size : size - fontCacheSizes[0];
+        for (int i = 1; i < fontCacheCount; i++)
+        {
+            int diff = fontCacheSizes[i] > size ? fontCacheSizes[i] - size : size - fontCacheSizes[i];
+            if (diff < bestDiff) { best = i; bestDiff = diff; }
+        }
+        return fontCache[best];
     }
-    return best;
+
+    // 點陣化新尺寸的字型
+    Font f = LoadFontEx(fontPath, size, fontCps, fontCpCount);
+    if (f.texture.id == 0)
+        return GetFontDefault(); // 載入失敗：退回 raylib 預設字型
+    SetTextureFilter(f.texture, TEXTURE_FILTER_POINT);
+    fontCache[fontCacheCount] = f;
+    fontCacheSizes[fontCacheCount] = size;
+    fontCacheCount++;
+    return f;
 }
 
-// 全域字型放大倍率：讓所有 UI 文字更大、更清楚（粗體由 assets/font.ttf 提供）。
-#define FONT_SCALE 1.25f
-// 回傳放大後的字型尺寸（供需要精確文字高度的版面計算使用）
-static float font_size_scaled(int fontSize) { return (float)fontSize * FONT_SCALE; }
+// 文字高度（供版面計算）：現在直接以請求尺寸 1:1 繪製，不再放大。
+static float font_size_scaled(int fontSize) { return (float)fontSize; }
 
-// 以載入的字型繪製文字（自動退回預設字型；套用全域放大）
+// 以載入的中文字型繪製文字（1:1、不縮放，確保清晰；找不到字型時退回預設）
 static void draw_text(const char *text, int x, int y, int fontSize, Color color)
 {
     if (fontLoaded)
     {
-        int fi = pick_font(fontSize);
-        DrawTextEx(uiFonts[fi], text, (Vector2){ (float)x, (float)y },
-                   font_size_scaled(uiFontSizes[fi]), 1.0f, color);
+        Font f = get_font(fontSize);
+        DrawTextEx(f, text, (Vector2){ (float)x, (float)y }, (float)fontSize, 1.0f, color);
     }
     else
         DrawText(text, x, y, fontSize, color);
 }
 
-// 量測文字寬度（與 draw_text 一致，套用全域放大）
+// 量測文字寬度（與 draw_text 一致）
 static int measure_text(const char *text, int fontSize)
 {
     if (fontLoaded)
     {
-        int fi = pick_font(fontSize);
-        return (int)MeasureTextEx(uiFonts[fi], text, font_size_scaled(uiFontSizes[fi]), 1.0f).x;
+        Font f = get_font(fontSize);
+        return (int)MeasureTextEx(f, text, (float)fontSize, 1.0f).x;
     }
     return MeasureText(text, fontSize);
 }
@@ -772,9 +791,9 @@ int spawn_button_hit(float mx, float my, const Game *g)
 #define MAIN_BTN_H 80
 #define MAIN_BTN_GAP 20
 #define MAIN_BTN_Y0 280.0f
-#define MAIN_BTN_COUNT 3   // 選擇角色 / 開始遊戲 / 貓咪抽蛋
+#define MAIN_BTN_COUNT 4   // 選擇角色 / 開始遊戲 / 貓咪抽蛋 / 升級
 
-// 第 i 個主選單按鈕矩形（0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋）
+// 第 i 個主選單按鈕矩形（0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級）
 static Rectangle main_button_rect(int i)
 {
     float y = MAIN_BTN_Y0 + i * (MAIN_BTN_H + MAIN_BTN_GAP);
@@ -968,12 +987,13 @@ static void draw_menu(void)
     int sw = measure_text(sub, 24);
     draw_text(sub, (SCREEN_WIDTH - sw) / 2, 232, 24, (Color){ 110, 110, 140, 255 });
 
-    // 三顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋（升級已合併到角色選擇畫面）
-    const char *labels[MAIN_BTN_COUNT] = { "選擇角色", "開始遊戲", "貓咪抽蛋" };
+    // 四顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋 / 升級
+    const char *labels[MAIN_BTN_COUNT] = { "選擇角色", "開始遊戲", "貓咪抽蛋", "升級" };
     Color accents[MAIN_BTN_COUNT] = {
         { 120, 200, 140, 255 },  // 選擇角色：綠
         { 90, 160, 230, 255 },   // 開始遊戲：藍
         { 175, 115, 220, 255 },  // 貓咪抽蛋：紫
+        { 230, 175, 80, 255 },   // 升級：金
     };
     for (int i = 0; i < MAIN_BTN_COUNT; i++)
     {
@@ -982,6 +1002,163 @@ static void draw_menu(void)
         draw_hover_button(r, labels[i], 34, accents[i], hover);
     }
     // 資源顯示（貓罐頭＋經驗值）由 draw_resources() 統一畫在左上角
+}
+
+// ===== 貓咪升級畫面 =====
+// 12 張卡片排 4 欄 × 3 列；點卡片花共用經驗幫該貓升級。
+
+#define UP_CARD_W 280
+#define UP_CARD_H 150
+#define UP_CARD_GAP 16
+#define UP_CARD_COLS 4
+#define UP_CARD_Y0 130.0f
+
+// 第 i 張升級卡片的矩形
+static Rectangle upgrade_card_rect(int i)
+{
+    int col = i % UP_CARD_COLS;
+    int row = i / UP_CARD_COLS;
+    float totalW = UP_CARD_COLS * UP_CARD_W + (UP_CARD_COLS - 1) * UP_CARD_GAP;
+    float startX = (SCREEN_WIDTH - totalW) / 2.0f;
+    Rectangle r = {
+        startX + col * (UP_CARD_W + UP_CARD_GAP),
+        UP_CARD_Y0 + row * (UP_CARD_H + UP_CARD_GAP),
+        (float)UP_CARD_W, (float)UP_CARD_H
+    };
+    return r;
+}
+
+// 繪製升級畫面（標題 + 經驗池 + 12 張貓咪卡片 + 說明）
+// 數值預覽用目前公式：1 級＝原始數值，之後每級固定 +healthPerLevel／attackPerLevel。
+static void draw_upgrade(const Game *g)
+{
+    Vector2 mouse = GetMousePosition();
+
+    // 標題
+    const char *title = "貓咪升級";
+    int tw = measure_text(title, 44);
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 30, 44, (Color){ 60, 60, 90, 255 });
+
+    // 說明
+    const char *sub = "花經驗幫貓咪升級";
+    int sw = measure_text(sub, 22);
+    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 88, 22, (Color){ 110, 110, 140, 255 });
+
+    // 右上角：共用經驗池（粗體）
+    char poolBuf[48];
+    snprintf(poolBuf, sizeof(poolBuf), "經驗池: %d", g->exp);
+    int pw = measure_text_bold(poolBuf, 30);
+    draw_text_bold(poolBuf, SCREEN_WIDTH - pw - 24, 30, 30, (Color){ 90, 200, 170, 255 });
+
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+    {
+        UnitType ct = (UnitType)i;
+        Rectangle r = upgrade_card_rect(i);
+        bool unlocked = g->catUnlocked[i];
+        int lv = g->catLevel[i];
+        if (lv < 1) lv = 1;  // 防呆：存檔異常時至少顯示 1 級
+        bool maxed = (lv >= CAT_MAX_LEVEL);
+        int cost = game_cat_upgrade_cost(g, i);
+        bool hover = CheckCollisionPointRec(mouse, r);
+
+        // 未解鎖：整片灰暗
+        if (!unlocked)
+        {
+            DrawRectangleRec(r, (Color){ 40, 40, 52, 235 });
+            DrawRectangleLinesEx(r, 3, (Color){ 70, 70, 90, 255 });
+            const char *lock = "尚未解鎖";
+            int lw = measure_text(lock, 22);
+            draw_text(lock, (int)(r.x + UP_CARD_W / 2 - lw / 2),
+                      (int)(r.y + UP_CARD_H / 2 - 13), 22, (Color){ 130, 130, 155, 255 });
+            continue;
+        }
+
+        // 背景：滿級偏金、懸停提亮
+        Color bg = maxed ? (Color){ 88, 76, 46, 245 } : (Color){ 48, 48, 70, 235 };
+        if (hover) bg = maxed ? (Color){ 112, 98, 60, 250 } : (Color){ 72, 72, 104, 245 };
+        DrawRectangleRec(r, bg);
+        Color border = maxed ? (Color){ 230, 175, 80, 255 } : (Color){ 95, 95, 115, 255 };
+        if (hover) border = WHITE;
+        DrawRectangleLinesEx(r, 3, border);
+
+        // 貓臉圖示（左上，直徑 44px）
+        {
+            int faceSize = 44;
+            int faceCx = (int)(r.x + 14 + faceSize / 2.0f);
+            int faceCy = (int)(r.y + 14 + faceSize / 2.0f);
+            draw_cat_face(ct, faceCx, faceCy, faceSize);
+        }
+
+        // 名稱（圖示右側）＋ 等級（右上）
+        const char *name = unit_name(ct);
+        draw_text(name, (int)(r.x + 66), (int)(r.y + 18), 26, RAYWHITE);
+
+        char lvBuf[24];
+        snprintf(lvBuf, sizeof(lvBuf), "Lv %d/%d", lv, CAT_MAX_LEVEL);
+        int lvw = measure_text(lvBuf, 22);
+        draw_text(lvBuf, (int)(r.x + UP_CARD_W - lvw - 14), (int)(r.y + 20), 22,
+                  maxed ? (Color){ 230, 175, 80, 255 } : (Color){ 150, 200, 255, 255 });
+
+        // HP／攻擊預覽：目前 → 下一級（滿級只顯示目前值）
+        // 目前數值＝原始數值＋(lv-1)×每級固定加成；下一級再多一級加成。
+        Unit st = unit_stats_preview(ct);
+        int hpPer = 0, atkPer = 0;
+        unit_level_bonus(ct, &hpPer, &atkPer);
+        int curHp = st.maxHp + (lv - 1) * hpPer;
+        int curAtk = st.attack + (lv - 1) * atkPer;
+
+        char statBuf[64];
+        if (maxed)
+        {
+            snprintf(statBuf, sizeof(statBuf), "HP %d   攻擊 %d", curHp, curAtk);
+        }
+        else
+        {
+            snprintf(statBuf, sizeof(statBuf), "HP %d→%d  攻擊 %d→%d",
+                     curHp, curHp + hpPer, curAtk, curAtk + atkPer);
+        }
+        draw_text(statBuf, (int)(r.x + 14), (int)(r.y + 68), 19, LIGHTGRAY);
+
+        // 費用／滿級／經驗不足
+        int cy = (int)(r.y + 104);
+        if (maxed)
+        {
+            const char *m = "已滿級";
+            int mw = measure_text(m, 24);
+            draw_text(m, (int)(r.x + UP_CARD_W / 2 - mw / 2), cy, 24,
+                      (Color){ 230, 175, 80, 255 });
+        }
+        else
+        {
+            char costBuf[32];
+            snprintf(costBuf, sizeof(costBuf), "升級 %d 經驗", cost);
+            bool afford = (g->exp >= cost);
+            int cw2 = measure_text(costBuf, 22);
+            draw_text(costBuf, (int)(r.x + UP_CARD_W / 2 - cw2 / 2), cy, 22,
+                      afford ? (Color){ 120, 220, 140, 255 }   // 付得起：綠
+                             : (Color){ 200, 100, 100, 255 }); // 付不起：紅
+        }
+    }
+
+    // 底部說明
+    const char *hint = "點擊卡片花經驗升級";
+    int hw = measure_text(hint, 20);
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 640, 20, (Color){ 130, 130, 155, 255 });
+    const char *hint2 = "Esc 返回";
+    int h2w = measure_text(hint2, 20);
+    draw_text(hint2, (SCREEN_WIDTH - h2w) / 2, 668, 20, (Color){ 130, 130, 155, 255 });
+}
+
+// 公開給 main.c：升級畫面點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
+int menu_upgrade_hit(float mx, float my)
+{
+    Vector2 p = { mx, my };
+    for (int i = 0; i < NUM_PLAYER_CATS; i++)
+    {
+        if (CheckCollisionPointRec(p, upgrade_card_rect(i)))
+            return i;
+    }
+    return -1;
 }
 
 // ===== 角色選擇：詳細面板 =====
@@ -1973,6 +2150,13 @@ void game_render(const Game *g)
     {
         ClearBackground((Color){ 235, 235, 245, 255 });
         draw_gacha(g);
+        draw_resources(g);
+        return;
+    }
+    if (g->state == STATE_UPGRADE)
+    {
+        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_upgrade(g);
         draw_resources(g);
         return;
     }

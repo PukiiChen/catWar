@@ -60,6 +60,7 @@ typedef enum {
     STATE_SPECIAL,     // 特殊關卡選擇畫面
     STATE_NAKED_SELECT,// 裸奔關：戰前選擇 1 隻貓
     STATE_GACHA,       // 貓咪抽蛋畫面（用貓罐頭解鎖新貓咪）
+    STATE_UPGRADE,     // 升級畫面（花共用經驗幫貓咪升級）
     STATE_PLAYING,
     STATE_WIN,
     STATE_LOSE
@@ -277,8 +278,10 @@ const char* special_stage_rules(SpecialStage s);  // 特殊關卡規則描述
 // --- 美術音效（render.c / audio.c）---
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my, const Game *g); // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
-// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, -1=無
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級, -1=無
 int  menu_main_hit(float mx, float my);
+// 升級畫面：點到哪張貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
+int  menu_upgrade_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int  menu_cat_hit(float mx, float my, float scrollY);
 // 角色選擇畫面：點到哪個卡片的「升級」按鈕？回傳索引，無則 -1
