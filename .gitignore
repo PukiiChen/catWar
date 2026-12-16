@@ -3,7 +3,6 @@
 *.obj
 *.d
 *.exe
-*.d
 build/
 bin/
 
@@ -16,4 +15,8 @@ lib/raylib/
 *.swp
 .DS_Store
 Thumbs.db
-__pycache__/
+
+# 執行期產物（存檔、測試截圖）
+save.dat
+screenshot_*.png
+test_*.png

@@ -14,9 +14,18 @@ typedef struct {
     float enemySpeedMul;       // 敵人速度倍率
     float baseSpawnInterval;   // 基礎出怪間隔（秒）
     float spawnJitter;         // 出怪間隔隨機擾動（±秒）
+    float accelFloor;          // 出怪加速下限：speedup 的最低值（越小→後期出怪越快）
     float incomeMul;           // 玩家被動收入倍率
     int   startMoney;          // 初始金錢
     float threatRamp;          // 威脅值隨時間上升速率（每秒）
+
+    // --- B/C：敵人組成與事件 ---
+    int   minTier;             // 可出現的最低敵人強度（0~4）
+    int   maxTier;             // 可出現的最高敵人強度（0~4）
+    float healerChance;        // 每隻敵人是「補血貓」的機率（0~1）
+    float rusherChance;        // 每隻敵人是「突進兵」的機率（0~1）
+    float eventInterval;       // 特殊事件基礎間隔（秒；0=不觸發事件）
+    float eventJitter;         // 事件間隔隨機擾動（±秒）
 } DifficultyConfig;
 
 // 取得某難度的配置
@@ -30,5 +39,14 @@ EnemyTier difficulty_pick_tier(Difficulty d, float elapsed);
 
 // 出怪排程：計算下一次出怪的間隔（含隨機擾動，不固定）
 float difficulty_next_interval(Difficulty d, float elapsed);
+
+// 行為指派：依難度機率決定這隻敵人的行為（戰鬥/補血/突進）
+UnitBehavior difficulty_assign_behavior(Difficulty d);
+
+// 事件排程：計算下一次特殊事件的間隔（含隨機擾動）
+float difficulty_next_event_interval(Difficulty d);
+
+// 取得某難度會出現在選單預覽的「敵人貓」描述（寫入 buf，供關卡選擇頁顯示）
+void difficulty_enemy_preview(Difficulty d, char *buf, int bufSize);
 
 #endif // DIFFICULTY_H

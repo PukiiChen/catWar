@@ -1,6 +1,6 @@
 # Cat War - Makefile (MinGW-w64 + raylib)
 CC      := gcc
-# -MMD -MP：自動產生標頭檔依賴（.d），修改 .h 會正確觸發重新編譯
+# -MMD -MP：自動產生 .d 依賴檔，修改 .h 可正確觸發相依 .c 重新編譯
 CFLAGS  := -Ilib/raylib/include -Wall -Wextra -std=c99 -MMD -MP
 LDFLAGS := -Llib/raylib/lib -lraylib -lopengl32 -lgdi32 -lwinmm -lm
 
@@ -17,11 +17,17 @@ $(TARGET): $(OBJ)
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# 標頭檔依賴：修改 .h 會自動重建#include 的 .o
+# 標頭檔依賴追蹤：.h 變動時自動重新編譯相依的 .c
 -include $(DEPS)
 
-# clean：Windows 環境使用 del（前綴 - 忽略錯誤）
+# clean：Windows 用 del，其他環境用 rm
+ifeq ($(OS),Windows_NT)
+CLEAN := -del /Q src\*.o src\*.d $(TARGET) 2>NUL
+else
+CLEAN := -rm -f src/*.o src/*.d $(TARGET)
+endif
+
 clean:
-	-del /Q src\*.o src\*.d $(TARGET) 2>nul
+	$(CLEAN)
 
 .PHONY: all clean
