@@ -606,7 +606,7 @@ def make_preview():
 def main():
     print("產生素材...")
     make_bg()
-    for kind in ("basic", "tank", "ranged", "enemy",
+    for kind in ("basic", "tank", "ranged", "enemy", "enemy_strong",
                  "healer", "battle", "slow", "freeze", "knock",
                  "heavy", "aoe", "wind", "double"):
         make_unit_sheet(kind)

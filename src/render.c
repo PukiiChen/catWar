@@ -344,8 +344,8 @@ static void init_assets(void)
     load_sprite("assets/cat_wind.png",    &sprCat[UNIT_CAT_WIND],   true);
     load_sprite("assets/cat_double.png",  &sprCat[UNIT_CAT_DOUBLE], true);
     load_sprite("assets/cat_enemy.png",   &sprCat[UNIT_ENEMY],      true);
-    // 強敵與一般敵共用同一張貼圖（以顏色區分強弱）
-    sprCat[UNIT_ENEMY_STRONG] = sprCat[UNIT_ENEMY];
+    // 菁英（強敵）使用舊灰貓貼圖，與一般敵區分
+    load_sprite("assets/cat_enemy_strong.png", &sprCat[UNIT_ENEMY_STRONG], true);
 
     // 身高正規化：以「最高的貓」為基準，其餘等比例放大到相同可見高度。
     // 取所有已載入貓咪貼圖的最大 contentH 當參考，個別縮放 = ref / 自身。
