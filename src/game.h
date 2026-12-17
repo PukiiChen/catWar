@@ -91,6 +91,8 @@ void game_spawnUnit(Game *g, UnitType type, int side); // side: 1=玩家, -1=敵
 void game_render(const Game *g);
 int  spawn_button_hit(float mx, float my);  // 點到哪個出擊按鈕？回傳 UnitType，無則 -1
 void audio_init(void);
+void audio_update(void);     // 每幀呼叫：更新 BGM 串流
+void audio_shutdown(void);   // 關閉前呼叫：釋放 BGM
 void audio_play_hit(void);    // 攻擊命中
 void audio_play_spawn(void);  // 玩家出擊
 void audio_play_death(void);  // 單位死亡

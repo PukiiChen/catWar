@@ -42,6 +42,7 @@ int main(void)
 
         // --- 更新 ---
         game_update(&game, dt);
+        audio_update();   // BGM 串流更新（每幀必須）
 
         // --- 繪製 ---
         BeginDrawing();
@@ -49,6 +50,7 @@ int main(void)
         EndDrawing();
     }
 
+    audio_shutdown();   // 釋放 BGM 串流
     CloseWindow();
     CloseAudioDevice();
     return 0;
