@@ -355,14 +355,15 @@ static void init_assets(void)
 // mod 為整體調色（買不起的按鈕圖示用灰色等）。
 static void draw_sprite(const Sprite *s, int frameW, int frameH, int frame,
                         float cx, float bottomY, float scale, int dir,
-                        bool useTint, Color mod)
+                        bool useTint, Color mod, bool mirror)
 {
     if (!s->ok) return;
     scale *= s->normScale;   // 身高正規化（非貓貼圖 normScale=1，不受影響）
     float w = frameW * scale, h = frameH * scale;
     Rectangle src = { (float)(frame * frameW), 0, (float)frameW, (float)frameH };
     Texture2D t = (useTint && s->tint.id != 0) ? s->tint : s->tex;
-    if (dir < 0)
+    bool flip = (dir < 0) != mirror;   // mirror=true 時左右顛倒
+    if (flip)
         DrawTexturePro(t, src, (Rectangle){ cx + w / 2, bottomY - h, -w, h },
                        (Vector2){ 0, 0 }, 0.0f, mod);
     else
@@ -402,7 +403,7 @@ static void draw_cat_face(UnitType type, int cx, int cy, int size)
     {
         float pscale = (float)size / 48.0f;   // 貼圖格 48px → size
         draw_sprite(&sprCat[type], 48, 48, 0,
-                    (float)cx, (float)(cy + size / 2.0f), pscale, 1, false, WHITE);
+                    (float)cx, (float)(cy + size / 2.0f), pscale, 1, false, WHITE, true);
         return;
     }
 
@@ -521,7 +522,7 @@ static void draw_unit(const Unit *u)
                   : (int)(GetTime() * 4.0f + u->x * 0.1f) % 2;
         float pscale = (float)size / 48.0f;   // 貼圖格 48px → size
         draw_sprite(&sprCat[u->type], 48, 48, frame,
-                    u->x, u->y, pscale, u->direction, u->isAttacking, WHITE);
+                    u->x, u->y, pscale, u->direction, u->isAttacking, WHITE, true);
     }
     else
     {
@@ -535,11 +536,12 @@ static void draw_unit(const Unit *u)
     Rectangle body = { u->x - size / 2.0f, u->y - size, (float)size, (float)size };
     int w = size, h = size;
 
-    // 貓可見內容中心的 X（世界座標）：貼圖內容水平中心相對格心的偏移（翻轉時鏡像）。
+    // 貓可見內容中心的 X（世界座標）：貼圖內容水平中心相對格心的偏移。
+    // 貓貼圖已左右鏡像（mirror），故偏移方向相對於未鏡像時反轉。
     float cxOff = 0.0f;
     if (hasSprite && sprCat[u->type].contentW > 0)
         cxOff = (float)(sprCat[u->type].contentCx - 24) * (size / 48.0f)
-              * (u->direction < 0 ? -1.0f : 1.0f);
+              * (u->direction < 0 ? 1.0f : -1.0f);
     float contentX = u->x + cxOff;
 
     // 血條 X 錨點：敵方＝內容中心；玩家貓＝再往右偏移 48px。
@@ -619,7 +621,7 @@ static void draw_base(const Base *b)
     float w = 96 * scale, h = 144 * scale;
 
     if (s->ok)
-        draw_sprite(s, 96, 144, 0, b->x, b->y, scale, 1, false, WHITE);
+        draw_sprite(s, 96, 144, 0, b->x, b->y, scale, 1, false, WHITE, false);
     else
     {
         Rectangle body = { b->x - w/2, b->y - h, w, h };
@@ -737,7 +739,7 @@ static void draw_spawn_buttons(const Game *g)
             draw_sprite(&sprCat[ut], 48, 48, 0,
                         r.x + 12 + iconSize / 2.0f,
                         r.y + (BUTTON_H - iconSize) / 2.0f + iconSize,
-                        1.0f, 1, false, iconMod);
+                        1.0f, 1, false, iconMod, true);
         }
         else
         {
