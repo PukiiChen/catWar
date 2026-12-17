@@ -2015,7 +2015,7 @@ int menu_special_back_hit(float mx, float my)
 #define NAKED_SELECT_Y 140.0f
 #define NAKED_START_W 300
 #define NAKED_START_H 64
-#define NAKED_START_Y 550.0f
+#define NAKED_START_Y 616.0f  // 移到卡片陣列（底 603）下方，避免重疊
 #define NAKED_BACK_W 240
 #define NAKED_BACK_H 64
 
@@ -2032,10 +2032,10 @@ static Rectangle naked_start_rect(void)
                         (float)NAKED_START_W, (float)NAKED_START_H };
 }
 
-// 裸奔關：「返回」按鈕矩形
+// 裸奔關：「返回」按鈕矩形（右上角，避免被左上角 HUD 面板遮住）
 static Rectangle naked_back_rect(void)
 {
-    return (Rectangle){ (SCREEN_WIDTH - NAKED_BACK_W) / 2.0f, SCREEN_HEIGHT - 90,
+    return (Rectangle){ SCREEN_WIDTH - NAKED_BACK_W - 20, 20,
                         (float)NAKED_BACK_W, (float)NAKED_BACK_H };
 }
 

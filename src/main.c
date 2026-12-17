@@ -4,6 +4,7 @@
 #include "game.h"
 #include "difficulty.h"
 #include "save.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -47,6 +48,29 @@ int menu_naked_back_hit(float mx, float my);
 int menu_special_hit(float mx, float my);
 // 特殊關卡選擇：點到「回主選單」？0=是, -1=否
 int menu_special_back_hit(float mx, float my);
+
+// 裸奔關戰前選擇的滑鼠左鍵點擊處理（獨立成函式，測試模式可直接呼叫驗證）
+static void naked_select_click(Game *game, float mx, float my)
+{
+    // 先檢查開始／返回按鈕，避免被後方的貓咪卡片攔截點擊
+    if (menu_naked_start_hit(mx, my) >= 0 && game->nakedCat >= 0)
+    {
+        // 開始戰鬥：套用選中的貓到 loadout
+        game->loadoutCount = 1;
+        game->loadout[0] = (UnitType)game->nakedCat;
+        game->state = STATE_PLAYING;
+    }
+    else if (menu_naked_back_hit(mx, my) >= 0)
+    {
+        game->state = STATE_SPECIAL;
+    }
+    else
+    {
+        int c = menu_naked_cat_hit(mx, my, game->catScroll);
+        if (c >= 0 && game->catUnlocked[c])
+            game->nakedCat = c;  // 選擇貓咪
+    }
+}
 
 int main(void)
 {
@@ -235,20 +259,7 @@ int main(void)
         {
             // 裸奔關戰前選擇：只能選 1 隻貓；返回或開始戰鬥
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            {
-                int c = menu_naked_cat_hit(GetMouseX(), GetMouseY(), game.catScroll);
-                if (c >= 0 && game.catUnlocked[c])
-                    game.nakedCat = c;  // 選擇貓咪
-                else if (menu_naked_start_hit(GetMouseX(), GetMouseY()) >= 0 && game.nakedCat >= 0)
-                {
-                    // 開始戰鬥：套用選中的貓到 loadout
-                    game.loadoutCount = 1;
-                    game.loadout[0] = (UnitType)game.nakedCat;
-                    game.state = STATE_PLAYING;
-                }
-                else if (menu_naked_back_hit(GetMouseX(), GetMouseY()) >= 0)
-                    game.state = STATE_SPECIAL;
-            }
+                naked_select_click(&game, GetMouseX(), GetMouseY());
             // 滑鼠滾輪捲動
             float wheel = GetMouseWheelMove();
             if (wheel != 0.0f)
@@ -392,12 +403,32 @@ int main(void)
                         break;
                     case 12: // 截圖：角色選擇（含升級按鈕）→ 進裸奔選擇畫面
                         TakeScreenshot("test_10_catselect.png");
+                        game_init(&game, DIFF_NORMAL); // 模擬正式流程：點特殊關卡卡片會先初始化
+                        game.specialStage = SPECIAL_NAKED;
                         game.state = STATE_NAKED_SELECT;
                         game.nakedCat = -1;  // 重置選擇（與正式進入一致）
                         testStep = 13;
                         break;
-                    case 13: // 截圖：裸奔選擇畫面 → 結束
+                    case 13: // 截圖：裸奔選擇畫面 → 驗證點擊邏輯
                         TakeScreenshot("test_11_naked.png");
+                        // 驗證 1：未選貓時點開始按鈕（中心 640,648）不應開始戰鬥
+                        naked_select_click(&game, 640.0f, 648.0f);
+                        if (game.state == STATE_PLAYING)
+                            printf("TEST FAIL: 未選貓就進入戰鬥\n");
+                        // 驗證 2：點卡片（基本貓中心 316,212）應選中
+                        naked_select_click(&game, 316.0f, 212.0f);
+                        if (game.nakedCat != 0)
+                            printf("TEST FAIL: 點卡片未選中基本貓 (nakedCat=%d)\n", game.nakedCat);
+                        // 驗證 3：選貓後點開始按鈕應進入戰鬥
+                        naked_select_click(&game, 640.0f, 648.0f);
+                        if (game.state == STATE_PLAYING)
+                            printf("TEST PASS: 裸奔關開始按鈕可正常進入戰鬥\n");
+                        else
+                            printf("TEST FAIL: 開始按鈕無效 (state=%d)\n", game.state);
+                        testStep = 14;
+                        break;
+                    case 14: // 截圖：裸奔關開戰畫面 → 結束
+                        TakeScreenshot("test_12_naked_play.png");
                         CloseWindow();
                         return 0;
                     default: break;
