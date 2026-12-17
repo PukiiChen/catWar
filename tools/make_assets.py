@@ -328,6 +328,9 @@ CAT_FRAME = 48  # 單位單格尺寸（表為 96x48 兩幀）
 def _cat_from_photo(src, w=CAT_FRAME, h=CAT_FRAME):
     """去背貓咪照片 -> 裁切置中(底部錨點) -> 增艷+量化，符合 Y2K 風格。"""
     img = Image.open(src).convert("RGBA")
+    # 慣例：來源照片朝右、成品一律水平翻轉朝左（與 222dfe1 翻轉後的現有
+    # asset 一致；遊戲內玩家 dir=-1 再翻回朝右、敵方 dir=1 朝左）。
+    img = img.transpose(Image.FLIP_LEFT_RIGHT)
     bbox = img.split()[-1].getbbox()
     if bbox:
         img = img.crop(bbox)
@@ -603,7 +606,9 @@ def make_preview():
 def main():
     print("產生素材...")
     make_bg()
-    for kind in ("basic", "tank", "ranged", "enemy"):
+    for kind in ("basic", "tank", "ranged", "enemy",
+                 "healer", "battle", "slow", "freeze", "knock",
+                 "heavy", "aoe", "wind", "double"):
         make_unit_sheet(kind)
     make_base_player().save(os.path.join(OUT, "base_player.png"))
     make_base_enemy().save(os.path.join(OUT, "base_enemy.png"))
