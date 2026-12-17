@@ -3,6 +3,8 @@
 *.obj
 *.d
 *.exe
+!catwar_normal.exe
+!catwar_cracked.exe
 build/
 bin/
 
