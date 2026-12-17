@@ -18,5 +18,6 @@ Thumbs.db
 
 # 執行期產物（存檔、測試截圖）
 save.dat
+bgm_tmp.wav
 screenshot_*.png
 test_*.png

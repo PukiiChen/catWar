@@ -1,5 +1,6 @@
-﻿// render.c - 繪製
-// 像素貼圖（assets/*.png）：背景、基地、UI 按鈕/頂部列。
+// render.c - 繪製（Y2K 像素美術＋完整介面）
+// 優先載入 assets/ 的 Y2K 像素貼圖（背景、單位、基地、UI）；
+// 載入失敗時退回色塊佔位繪製，確保程式永遠能跑。
 // 貓咪統一使用「貓臉」風格繪製（圓臉＋耳朵＋鬍鬚），轉蛋／角色選擇／戰鬥場景一致。
 #include "raylib.h"
 #include "game.h"
@@ -7,11 +8,17 @@
 #include <stdio.h>
 
 // ===== 中文字型 =====
-// raylib 預設字型不支援中文，載入系統中文字型（Noto Sans TC）。
-// 由於 LoadFontEx 只載入指定的 codepoints，且手動列舉容易與字串實際碼位不一致，
-// 這裡改為「執行期掃描所有 UI 字串」自動收集 codepoint，確保 atlas 與文字完全吻合。
-static Font uiFont = { 0 };
-static bool fontLoaded = false;
+// raylib 預設字型不支援中文，載入系統中文字型（優先自帶 assets/font.ttf）。
+// 為了讓文字清晰銳利（不模糊、不像素化），字型依「實際請求的繪製尺寸」各自點陣化
+// 一份 atlas，繪製時 1:1 取樣、完全不縮放。相同尺寸只點陣化一次並快取。
+#define FONT_CACHE_MAX 32          // 最多快取幾種尺寸的字型
+static Font  fontCache[FONT_CACHE_MAX];
+static int   fontCacheSizes[FONT_CACHE_MAX];
+static int   fontCacheCount = 0;
+static bool  fontLoaded = false;   // 是否成功找到可用的中文字型
+static char  fontPath[256] = { 0 }; // 實際使用的字型檔案路徑
+static int   fontCps[1024];        // 要點陣化的 codepoint（ASCII + UI 字串掃描結果）
+static int   fontCpCount = 0;
 
 // 遊戲中所有會繪製的非 ASCII 文字（含標點），供收集 codepoint。
 // 注意：新增任何中文 UI 字串都必須加進這裡，否則字型 atlas 缺字會顯示 ?。
@@ -72,8 +79,9 @@ static const char *const ui_texts[] = {
     "掉落：%d 罐頭(x2)、%d 經驗",
     // 裸奔關戰前選擇
     "裸奔關：選擇出擊貓咪", "只能選 1 隻貓", "開始戰鬥", "請選擇一隻貓咪",
-    // 升級（合併到角色選擇）
+    // 升級（角色選擇卡片按鈕）
     "等級", "升級", "經驗不足", "已滿級",
+    "升級 %d 經驗",
 };
 
 // 解碼一個 UTF-8 字元，回傳 codepoint 並前進索引。
@@ -102,19 +110,24 @@ static void collect_cps(const char *s, int *cps, int *n)
     }
 }
 
+// 收集所有 UI 字串的非 ASCII codepoint（連同 ASCII 可印字字元），供 LoadFontEx 使用。
+static void collect_font_codepoints(void)
+{
+    fontCpCount = 0;
+    for (int c = 32; c <= 126; c++)
+        if (fontCpCount < 1024) fontCps[fontCpCount++] = c;
+    for (unsigned t = 0; t < sizeof(ui_texts) / sizeof(ui_texts[0]); t++)
+        collect_cps(ui_texts[t], fontCps, &fontCpCount);
+}
+
+// 初始化字型：決定字型檔案路徑（優先自帶 assets/font.ttf），並收集 codepoint。
 static void init_font(void)
 {
     static bool tried = false;
     if (tried) return;
     tried = true;
 
-    // codepoint 清單：ASCII 可_print 字元 + 掃描 UI 字串得到的非 ASCII 碼。
-    int cps[1024];
-    int n = 0;
-    for (int c = 32; c <= 126; c++) cps[n++] = c;
-
-    for (unsigned t = 0; t < sizeof(ui_texts) / sizeof(ui_texts[0]); t++)
-        collect_cps(ui_texts[t], cps, &n);
+    collect_font_codepoints();
 
     const char *paths[] = {
         "assets/font.ttf",                     // 自帶字型（優先）
@@ -123,31 +136,73 @@ static void init_font(void)
     for (int i = 0; i < 2; i++)
     {
         if (!FileExists(paths[i])) continue;
-        Font f = LoadFontEx(paths[i], 32, cps, n);
-        if (f.texture.id != 0) { uiFont = f; fontLoaded = true; return; }
+        // 實際試載入一個尺寸，確認字型可用（損毀／不相容時退回下個路徑）
+        Font test = LoadFontEx(paths[i], 24, fontCps, fontCpCount);
+        if (test.texture.id != 0)
+        {
+            UnloadFont(test);
+            snprintf(fontPath, sizeof(fontPath), "%s", paths[i]);
+            fontLoaded = true;
+            return;
+        }
     }
-    fontLoaded = false; // 找不到中文字型，退回預設（中文會顯示 ?）
+    fontLoaded = false; // 找不到可用的中文字型（中文會顯示 ?）
 }
 
-// 全域字型放大倍率：讓所有 UI 文字更大、更清楚（粗體由 assets/font.ttf 提供）。
-#define FONT_SCALE 1.25f
-// 回傳放大後的字型尺寸（供需要精確文字高度的版面計算使用）
-static float font_size_scaled(int fontSize) { return (float)fontSize * FONT_SCALE; }
+// 取得「指定尺寸」的字型（1:1 繪製、不縮放，確保清晰）。相同尺寸只載入一次並快取。
+static Font get_font(int size)
+{
+    // 快取中尋找完全符合的尺寸
+    for (int i = 0; i < fontCacheCount; i++)
+        if (fontCacheSizes[i] == size) return fontCache[i];
 
-// 以載入的字型繪製文字（自動退回預設字型；套用全域放大）
+    // 快取已滿：退回最接近的尺寸，避免無限載入
+    if (fontCacheCount >= FONT_CACHE_MAX)
+    {
+        int best = 0;
+        int bestDiff = fontCacheSizes[0] > size ? fontCacheSizes[0] - size : size - fontCacheSizes[0];
+        for (int i = 1; i < fontCacheCount; i++)
+        {
+            int diff = fontCacheSizes[i] > size ? fontCacheSizes[i] - size : size - fontCacheSizes[i];
+            if (diff < bestDiff) { best = i; bestDiff = diff; }
+        }
+        return fontCache[best];
+    }
+
+    // 點陣化新尺寸的字型
+    Font f = LoadFontEx(fontPath, size, fontCps, fontCpCount);
+    if (f.texture.id == 0)
+        return GetFontDefault(); // 載入失敗：退回 raylib 預設字型
+    SetTextureFilter(f.texture, TEXTURE_FILTER_POINT);
+    fontCache[fontCacheCount] = f;
+    fontCacheSizes[fontCacheCount] = size;
+    fontCacheCount++;
+    return f;
+}
+
+// 文字高度（供版面計算）：現在直接以請求尺寸 1:1 繪製，不再放大。
+static float font_size_scaled(int fontSize) { return (float)fontSize; }
+
+// 以載入的中文字型繪製文字（1:1、不縮放，確保清晰；找不到字型時退回預設）
 static void draw_text(const char *text, int x, int y, int fontSize, Color color)
 {
     if (fontLoaded)
-        DrawTextEx(uiFont, text, (Vector2){ (float)x, (float)y }, font_size_scaled(fontSize), 1.0f, color);
+    {
+        Font f = get_font(fontSize);
+        DrawTextEx(f, text, (Vector2){ (float)x, (float)y }, (float)fontSize, 1.0f, color);
+    }
     else
         DrawText(text, x, y, fontSize, color);
 }
 
-// 量測文字寬度（與 draw_text 一致，套用全域放大）
+// 量測文字寬度（與 draw_text 一致）
 static int measure_text(const char *text, int fontSize)
 {
     if (fontLoaded)
-        return (int)MeasureTextEx(uiFont, text, font_size_scaled(fontSize), 1.0f).x;
+    {
+        Font f = get_font(fontSize);
+        return (int)MeasureTextEx(f, text, (float)fontSize, 1.0f).x;
+    }
     return MeasureText(text, fontSize);
 }
 
@@ -195,10 +250,13 @@ typedef struct {
     bool ok;
     int contentW;   // alpha 內容寬（像素），血條貼合用
     int contentCx;  // alpha 內容水平中心（像素），血條對準頭部用
+    int contentH;   // alpha 內容高（像素），身高正規化用
+    float normScale; // 身高正規化縮放（以最高貓為基準，其餘等比例放大）
 } Sprite;
 
 static Sprite sprBg, sprTopbar, sprButton;
 static Sprite sprBase[2];          // 0=玩家基地, 1=敵方基地
+static Sprite sprCat[14];          // 索引 = UnitType（14 種）
 static bool assetsTried = false;
 
 static bool load_sprite(const char *path, Sprite *out, bool makeTint)
@@ -217,17 +275,34 @@ static bool load_sprite(const char *path, Sprite *out, bool makeTint)
     // 其他格式（如 bg 的 R8G8B8，3 bytes/像素）若照 4 bytes 讀會越界。
     out->contentW = 0;
     out->contentCx = 0;
+    out->contentH = 0;
+    out->normScale = 1.0f;
     if (img.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
     {
         const unsigned char *p = (const unsigned char *)img.data;
         int frameW = img.width / 2;          // 兩幀表：單格寬
         int minX = frameW, maxX = -1;
+        int minY = img.height, maxY = -1;
+        // 水平範圍沿用 alpha>0（血條貼合貓身）；
+        // 垂直範圍用 alpha>=128（實心貓身），避免邊緣半透明雜訊，
+        // 供「身高正規化」：所有貓以最高者為基準等比例對齊。
         for (int y = 0; y < img.height; y++)
             for (int x = 0; x < frameW; x++)
-                if (p[(y * img.width + x) * 4 + 3] > 0)
-                { if (x < minX) minX = x; if (x > maxX) maxX = x; }
-        out->contentW = (maxX >= minX) ? (maxX - minX + 1) : 0;
-        out->contentCx = (maxX >= minX) ? (minX + maxX) / 2 : frameW / 2;
+            {
+                unsigned char a = p[(y * img.width + x) * 4 + 3];
+                if (a > 0)  { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+                if (a >= 128) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
+            }
+        if (maxX >= minX)
+        {
+            out->contentW = maxX - minX + 1;
+            out->contentCx = (minX + maxX) / 2;
+        }
+        else
+        {
+            out->contentCx = frameW / 2;
+        }
+        out->contentH = (maxY >= minY) ? (maxY - minY + 1) : 0;
     }
 
     if (makeTint)
@@ -256,6 +331,21 @@ static void init_assets(void)
     load_sprite("assets/ui_button.png",   &sprButton,  false);
     load_sprite("assets/base_player.png", &sprBase[0], false);
     load_sprite("assets/base_enemy.png",  &sprBase[1], false);
+    load_sprite("assets/cat_basic.png",   &sprCat[UNIT_CAT_BASIC],  true);
+    load_sprite("assets/cat_tank.png",    &sprCat[UNIT_CAT_TANK],   true);
+    load_sprite("assets/cat_ranged.png",  &sprCat[UNIT_CAT_RANGED], true);
+    load_sprite("assets/cat_enemy.png",   &sprCat[UNIT_ENEMY],      true);
+
+    // 身高正規化：以「最高的貓」為基準，其餘等比例放大到相同可見高度。
+    // 取所有已載入貓咪貼圖的最大 contentH 當參考，個別縮放 = ref / 自身。
+    int refH = 0;
+    for (int i = 0; i < 14; i++)
+        if (sprCat[i].ok && sprCat[i].contentH > refH)
+            refH = sprCat[i].contentH;
+    if (refH > 0)
+        for (int i = 0; i < 14; i++)
+            if (sprCat[i].ok && sprCat[i].contentH > 0)
+                sprCat[i].normScale = (float)refH / (float)sprCat[i].contentH;
 }
 
 // 繪製單張貼圖：錨點為底部中心 (cx, bottomY)，dir=-1 水平翻轉。
@@ -266,6 +356,7 @@ static void draw_sprite(const Sprite *s, int frameW, int frameH, int frame,
                         bool useTint, Color mod)
 {
     if (!s->ok) return;
+    scale *= s->normScale;   // 身高正規化（非貓貼圖 normScale=1，不受影響）
     float w = frameW * scale, h = frameH * scale;
     Rectangle src = { (float)(frame * frameW), 0, (float)frameW, (float)frameH };
     Texture2D t = (useTint && s->tint.id != 0) ? s->tint : s->tex;
@@ -300,10 +391,19 @@ static Color unit_color(UnitType type)
     return GRAY;
 }
 
-// 繪製貓咪臉（供抽蛋結果顯示）
-// cx, cy: 臉中心座標；size: 臉的直徑
+// 繪製貓咪頭像（供選單／抽蛋／戰鬥退回使用）
+// cx, cy: 頭像中心座標；size: 頭像直徑
+// 像素貼圖優先（Y2K 美術，顯示使用者貓咪照片），無貼圖時退回幾何貓臉。
 static void draw_cat_face(UnitType type, int cx, int cy, int size)
 {
+    if (type >= 0 && type < 14 && sprCat[type].ok)
+    {
+        float pscale = (float)size / 48.0f;   // 貼圖格 48px → size
+        draw_sprite(&sprCat[type], 48, 48, 0,
+                    (float)cx, (float)(cy + size / 2.0f), pscale, 1, false, WHITE);
+        return;
+    }
+
     Color c = unit_color(type);
     int r = size / 2;
     
@@ -399,64 +499,51 @@ static Color enemy_color(const Unit *u)
     return tierColors[t];
 }
 
-// 繪製單一單位（貓臉風格）＋ 血量條
-// 敵方：體型隨 tier 變大（tier0 最小～王最大），行為標記（十字/尖刺/星星）疊在貓臉上。
+// 繪製單一單位（像素貼圖優先，無貼圖時退回幾何貓臉）＋ 血量條
+// 所有貓統一 48px 身高；敵方強弱以顏色＋行為標記（十字/尖刺/星星）區分。
 static void draw_unit(const Unit *u)
 {
     if (!u->alive) return;
 
-    // 貓臉尺寸：玩家貓 48px，敵方隨 tier 縮放（26~46px）
-    int size;
-    if (u->type == UNIT_ENEMY)
+    // 貓臉尺寸：所有貓（玩家＋敵方）統一 48px，身高一致。
+    // 敵方tier的強弱改以顏色區分（enemy_color），不再縮小體型。
+    int size = 48;
+
+    // 像素貼圖優先：有對應貼圖時繪製像素貓（保留 Y2K 美術），
+    // 否則退回幾何貓臉。貼圖以 48x48 格放大到 size。
+    bool hasSprite = (u->type < 14) && sprCat[u->type].ok;
+    if (hasSprite)
     {
-        size = 26 + u->tier * 5;   // tier0=26 ... tier4=46
+        // 行走動畫：兩幀循環；攻擊時定格並套紅色調
+        int frame = u->isAttacking ? 0
+                  : (int)(GetTime() * 4.0f + u->x * 0.1f) % 2;
+        float pscale = (float)size / 48.0f;   // 貼圖格 48px → size
+        draw_sprite(&sprCat[u->type], 48, 48, frame,
+                    u->x, u->y, pscale, u->direction, u->isAttacking, WHITE);
     }
     else
     {
-        size = 48;
+        // 幾何貓臉（無貼圖時）
+        int cx = (int)u->x;
+        int cy = (int)(u->y - size / 2.0f);
+        draw_cat_face(u->type, cx, cy, size);
     }
-
-    // 貓臉中心座標（u->y 是地面，臉中心在地面之上 size/2）
-    int cx = (int)u->x;
-    int cy = (int)(u->y - size / 2.0f);
-
-    // 繪製貓臉
-    draw_cat_face(u->type, cx, cy, size);
 
     // 身體矩形（用於血條、狀態效果、行為標記定位）
     Rectangle body = { u->x - size / 2.0f, u->y - size, (float)size, (float)size };
     int w = size, h = size;
 
-    // 朝向標記：在「面朝的那一側」畫一個深色小三角，
-    // 讓角色看得出面對對手的方向。direction<0 朝左、>0 朝右。
-    {
-        float midY = body.y + h / 2.0f;
-        float noseLen = 6.0f;   // 三角突出長度
-        float half = 4.0f;      // 三角底邊半高
-        Color nose = (Color){ 40, 40, 50, 255 };
-        if (u->direction < 0)
-        {
-            // 朝左：頂點在左側外，底邊貼在左緣
-            DrawTriangle(
-                (Vector2){ body.x - noseLen, midY },
-                (Vector2){ body.x, midY + half },
-                (Vector2){ body.x, midY - half },
-                nose);
-        }
-        else
-        {
-            // 朝右：頂點在右側外，底邊貼在右緣
-            DrawTriangle(
-                (Vector2){ body.x + w + noseLen, midY },
-                (Vector2){ body.x + w, midY - half },
-                (Vector2){ body.x + w, midY + half },
-                nose);
-        }
-    }
+    // 貓可見內容中心的 X（世界座標）：貼圖內容水平中心相對格心的偏移（翻轉時鏡像）。
+    float cxOff = 0.0f;
+    if (hasSprite && sprCat[u->type].contentW > 0)
+        cxOff = (float)(sprCat[u->type].contentCx - 24) * (size / 48.0f)
+              * (u->direction < 0 ? -1.0f : 1.0f);
+    float contentX = u->x + cxOff;
 
-    // 攻擊狀態提示（紅色邊框）
-    if (u->isAttacking)
-        DrawRectangleLines((int)body.x - 2, (int)body.y - 2, w + 4, h + 4, RED);
+    // 血條 X 錨點：敵方＝內容中心；玩家貓＝再往右偏移 48px。
+    float anchorX = contentX;
+    if (u->type != UNIT_ENEMY)
+        anchorX += 48;
 
     // 敵方角色標記：補血→白色十字、突進→頭上尖刺、tier 標記→星星
     // （貼圖與色塊路徑都畫，讓敵方行為一眼可辨）
@@ -511,41 +598,38 @@ static void draw_unit(const Unit *u)
                       (Color){ 0, 0, 0, 70 });
     }
 
-    // 血量條（置中在貓頭正上方）
+    // 血量條（置中在貓頭正上方；X 錨點與攻擊紅框共用 anchorX）
     float ratio = (float)u->hp / u->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
-    int barW = w;
+    int barW = 48;   // 血條寬度固定 48px（所有貓一致）
     int barH = 4;
-    int bx = (int)(u->x - barW / 2.0f);
+    int bx = (int)(anchorX - barW / 2.0f);
     int by = (int)(u->y - h) - 8;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, GREEN);
 }
 
-// 繪製基地（貼圖優先，無貼圖退回色塊）＋ 血量條
+// 繪製基地（貼圖 + 血量條；無貼圖時退回色塊）
 static void draw_base(const Base *b)
 {
     const Sprite *s = &sprBase[b->isPlayerBase ? 0 : 1];
-    int w = 96, h = 144;   // 貼圖尺寸（色塊退回時略縮小）
+    const float scale = 2.0f;              // 96x144 -> 192x288
+    float w = 96 * scale, h = 144 * scale;
 
     if (s->ok)
-    {
-        draw_sprite(s, 96, 144, 0, b->x, b->y, 1.0f, 1, false, WHITE);
-    }
+        draw_sprite(s, 96, 144, 0, b->x, b->y, scale, 1, false, WHITE);
     else
     {
-        w = 80; h = 120;
         Rectangle body = { b->x - w/2, b->y - h, w, h };
-        Color c = b->isPlayerBase ? BLUE : MAROON;
-        DrawRectangleRec(body, c);
-        DrawRectangleLines((int)body.x, (int)body.y, w, h, BLACK);
+        DrawRectangleRec(body, b->isPlayerBase ? BLUE : MAROON);
+        DrawRectangleLines((int)body.x, (int)body.y, (int)w, (int)h, BLACK);
     }
 
     // 血量條
     float ratio = (float)b->hp / b->maxHp;
     if (ratio < 0.0f) ratio = 0.0f;
-    int barW = w, barH = 8;
-    int bx = (int)(b->x - w / 2.0f), by = (int)(b->y - h) - 14;
+    int barW = (int)w, barH = 8;
+    int bx = (int)(b->x - w/2), by = (int)(b->y - h) - 14;
     DrawRectangle(bx, by, barW, barH, DARKGRAY);
     DrawRectangle(bx, by, (int)(barW * ratio), barH, b->isPlayerBase ? SKYBLUE : RED);
 }
@@ -643,15 +727,25 @@ static void draw_spawn_buttons(const Game *g)
         if (hover && enabled) border = WHITE;
         DrawRectangleLinesEx(r, 3, border);
 
-        // 貓咪圖示：貓臉（直徑 42px，左側置中）
+        // 貓咪圖示：像素貼圖優先（Y2K 美術），無貼圖時退回幾何貓臉
+        int iconSize = 48;
+        if (sprCat[ut].ok)
         {
-            int iconSize = 42;
-            int iconCx = (int)(r.x + 12 + iconSize / 2.0f);
+            Color iconMod = affordable ? WHITE : (Color){ 130, 130, 145, 255 };
+            draw_sprite(&sprCat[ut], 48, 48, 0,
+                        r.x + 12 + iconSize / 2.0f,
+                        r.y + (BUTTON_H - iconSize) / 2.0f + iconSize,
+                        1.0f, 1, false, iconMod);
+        }
+        else
+        {
+            int iconSize2 = 42;
+            int iconCx = (int)(r.x + 12 + iconSize2 / 2.0f);
             int iconCy = (int)(r.y + BUTTON_H / 2.0f);
-            draw_cat_face(ut, iconCx, iconCy, iconSize);
+            draw_cat_face(ut, iconCx, iconCy, iconSize2);
             // 買不起：疊加灰色半透明覆蓋，表示無法使用
             if (!affordable)
-                DrawCircle(iconCx, iconCy, iconSize / 2.0f, (Color){ 90, 90, 90, 120 });
+                DrawCircle(iconCx, iconCy, iconSize2 / 2.0f, (Color){ 90, 90, 90, 120 });
         }
 
         // 名稱
@@ -890,7 +984,7 @@ static void draw_menu(void)
     int sw = measure_text(sub, 24);
     draw_text(sub, (SCREEN_WIDTH - sw) / 2, 232, 24, (Color){ 110, 110, 140, 255 });
 
-    // 三顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋（升級已合併到角色選擇畫面）
+    // 三顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋
     const char *labels[MAIN_BTN_COUNT] = { "選擇角色", "開始遊戲", "貓咪抽蛋" };
     Color accents[MAIN_BTN_COUNT] = {
         { 120, 200, 140, 255 },  // 選擇角色：綠

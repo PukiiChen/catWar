@@ -92,7 +92,8 @@ int main(void)
             // 主選單下 ESC＝結束遊戲（其他畫面的返回一律用畫面上的按鈕）
             if (IsKeyPressed(KEY_ESCAPE))
                 break;
-            // 主選單：點「選擇角色」進角色選擇、點「開始遊戲」進關卡選擇
+            // 主選單：點「選擇角色」進角色選擇、點「開始遊戲」進關卡模式選擇、
+            // 點「貓咪抽蛋」進抽蛋畫面
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int m = menu_main_hit(GetMouseX(), GetMouseY());

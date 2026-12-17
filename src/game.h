@@ -69,8 +69,8 @@ typedef enum {
 // game_apply_loadout 會把索引直接轉回 UnitType），敵方類型放在最後。
 typedef enum {
     UNIT_CAT_BASIC,   // 基本貓：便宜、均衡
+    UNIT_CAT_RANGED,  // 遠程貓：遠距離攻擊（費用 75，排在坦克貓 100 之前）
     UNIT_CAT_TANK,    // 坦克貓：較貴、血厚慢速
-    UNIT_CAT_RANGED,  // 遠程貓：遠距離攻擊
     UNIT_CAT_HEALER,  // 補血貓：不攻擊、治療範圍內友軍
     UNIT_CAT_BATTLE,  // 戰鬥貓：近戰攻擊高
     UNIT_CAT_SLOW,    // 冰凍貓：命中 50% 機率緩速（速度變 1，持續 3 秒）
