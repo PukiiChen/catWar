@@ -354,6 +354,8 @@ AI 協助：
    - `sound`：音效分支（sleepy-im）
    - `Upgrate`：升級系統分支（X_27）
    - `character`：角色分支（X_27）
+   - `difficulties`：難度系統分支（PukiiChen）
+   - `feature/*`：早期開發分支（objects、logic、art-audio、ui、healer-events）
 
 2. **合併流程**：
    - 各分支獨立開發，完成後由 PukiiChen 執行合併
