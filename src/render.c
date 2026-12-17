@@ -236,7 +236,7 @@ typedef struct {
     float normScale; // 身高正規化縮放（以最高貓為基準，其餘等比例放大）
 } Sprite;
 
-static Sprite sprBg, sprTopbar, sprButton;
+static Sprite sprBg;
 static Sprite sprBase[2];          // 0=玩家基地, 1=敵方基地
 static Sprite sprCat[14];          // 索引 = UnitType（14 種）
 static bool assetsTried = false;
@@ -309,8 +309,6 @@ static void init_assets(void)
     if (assetsTried) return;
     assetsTried = true;
     load_sprite("assets/bg.png",          &sprBg,      false);
-    load_sprite("assets/ui_topbar.png",   &sprTopbar,  false);
-    load_sprite("assets/ui_button.png",   &sprButton,  false);
     load_sprite("assets/base_player.png", &sprBase[0], false);
     load_sprite("assets/base_enemy.png",  &sprBase[1], false);
     load_sprite("assets/cat_basic.png",   &sprCat[UNIT_CAT_BASIC],  true);
@@ -645,6 +643,10 @@ static Rectangle spawn_button_rect(int i)
     return r;
 }
 
+// 前向宣告：像素按鈕背景（定義於下方 8-bit helper 區）
+static void pixel_button_bg(Rectangle r, Color base, Color light, Color dark,
+                            bool hover, bool pressed);
+
 // 繪製所有出擊按鈕（含買得起/買不起、滑鼠懸停狀態；空按鈕畫佔位）
 static void draw_spawn_buttons(const Game *g)
 {
@@ -672,28 +674,23 @@ static void draw_spawn_buttons(const Game *g)
         bool affordable = (g->money >= cost);
         bool hover = playing && CheckCollisionPointRec(mouse, r);
         bool enabled = playing && affordable;
+        bool pressed = hover && enabled && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
 
-        // 背景：按鈕貼圖拉伸填滿（無貼圖退回色塊）
-        if (sprButton.ok)
+        // 背景：厚像素按鈕；深木底 + 貓咪代表色亮／深緣，買不起轉灰
+        Color base, light, dark;
+        if (affordable)
         {
-            Color mod = WHITE;
-            if (!affordable)                mod = (Color){ 130, 130, 145, 255 };
-            else if (hover && enabled)      mod = (Color){ 255, 255, 225, 255 };
-            DrawTexturePro(sprButton.tex,
-                           (Rectangle){ 0, 0, 170, 70 }, r,
-                           (Vector2){ 0, 0 }, 0.0f, mod);
+            base  = (Color){ 62, 46, 36, 255 };
+            light = ColorLerp(unit_color(ut), WHITE, 0.35f);
+            dark  = ColorLerp(unit_color(ut), BLACK, 0.45f);
         }
         else
         {
-            Color bg = (Color){ 40, 40, 60, 220 };
-            if (hover && enabled) bg = (Color){ 75, 75, 105, 235 };
-            DrawRectangleRec(r, bg);
+            base  = (Color){ 90, 84, 80, 255 };
+            light = (Color){ 130, 124, 118, 255 };
+            dark  = (Color){ 56, 52, 48, 255 };
         }
-
-        // 邊框：買得起用貓咪代表色，買不起灰色，懸停白色
-        Color border = affordable ? unit_color(ut) : GRAY;
-        if (hover && enabled) border = WHITE;
-        DrawRectangleLinesEx(r, 3, border);
+        pixel_button_bg(r, base, light, dark, hover && enabled, pressed);
 
         // 貓咪圖示：像素貼圖優先（Y2K 美術），無貼圖時退回幾何貓臉
         int iconSize = 48;
@@ -717,14 +714,15 @@ static void draw_spawn_buttons(const Game *g)
         }
 
         // 名稱
-        draw_text(unit_name(ut), (int)(r.x + 64), (int)(r.y + 12), 20,
-                  enabled ? RAYWHITE : GRAY);
+        draw_text(unit_name(ut), (int)(r.x + 64), (int)(r.y + 8), 20,
+                  enabled ? (Color){ 242, 228, 196, 255 } : (Color){ 150, 144, 138, 255 });
 
         // 費用（名稱下方；買不起顯示紅色）
         char buf[32];
         snprintf(buf, sizeof(buf), "$%d", cost);
-        Color costColor = affordable ? GOLD : (Color){ 220, 90, 90, 255 };
-        draw_text(buf, (int)(r.x + 64), (int)(r.y + 34), 14, costColor);
+        Color costColor = affordable ? (Color){ 222, 176, 92, 255 }
+                                     : (Color){ 220, 90, 90, 255 };
+        draw_text(buf, (int)(r.x + 64), (int)(r.y + 30), 14, costColor);
     }
 
     // 「錢不夠！」提示：出擊被拒絕後短暫顯示在按鈕列上方置中
@@ -734,6 +732,7 @@ static void draw_spawn_buttons(const Game *g)
         int tw = measure_text(msg, 22);
         int tx = (SCREEN_WIDTH - tw) / 2;
         int ty = (int)BUTTON_Y - 34;
+        draw_text(msg, tx + 2, ty + 2, 22, (Color){ 26, 18, 14, 200 });
         draw_text(msg, tx, ty, 22, RED);
     }
 }
@@ -827,10 +826,11 @@ static void pixel_plaque(Rectangle r, const char *text, int fontSize, Color text
               fontSize, textColor);
 }
 
-// 厚像素按鈕：亮上緣 + 厚深下緣；懸停提亮；按下整體下移 3px、下緣變薄。
+// 厚像素按鈕背景（無文字）：供出擊按鈕等自訂內容的按鈕使用。
+// 亮上緣 + 厚深下緣；懸停提亮；按下整體下移 3px、下緣變薄。
 // 只影響視覺，命中矩形不變（hit-test 無需更動）。
-static void pixel_button(Rectangle r, const char *text, int fontSize,
-                         Color base, Color light, Color dark, bool hover, bool pressed)
+static void pixel_button_bg(Rectangle r, Color base, Color light, Color dark,
+                            bool hover, bool pressed)
 {
     int dy = pressed ? 3 : 0;
     int x = (int)r.x, y = (int)r.y + dy;
@@ -844,7 +844,16 @@ static void pixel_button(Rectangle r, const char *text, int fontSize,
     DrawRectangle(x + 7, y + 4, w - 14, 4, light);                      // 上亮緣
     int botH = pressed ? 5 : 9;
     DrawRectangle(x + 7, y + h - 4 - botH, w - 14, botH, dark);         // 下厚深緣
-    // 文字（1px 深影增加可讀性；文字本身維持 1:1 清晰）
+}
+
+// 厚像素按鈕（含文字）：背景 + 置中文字（1px 深影增加可讀性）
+static void pixel_button(Rectangle r, const char *text, int fontSize,
+                         Color base, Color light, Color dark, bool hover, bool pressed)
+{
+    pixel_button_bg(r, base, light, dark, hover, pressed);
+    int dy = pressed ? 3 : 0;
+    int x = (int)r.x, y = (int)r.y + dy;
+    int w = (int)r.width, h = (int)r.height - dy;
     int tw = measure_text(text, fontSize);
     int tx = x + (w - tw) / 2;
     int ty = y + (h - fontSize) / 2 - 2;
@@ -1051,18 +1060,6 @@ static Color difficulty_color(Difficulty d)
         case DIFF_NIGHTMARE: return (Color){ 210, 70, 70, 255 };   // 紅
     }
     return GRAY;
-}
-
-// 繪製帶懸停效果的大按鈕（滑鼠移上去：背景提亮 + 白框 + 文字變白）
-static void draw_hover_button(Rectangle r, const char *text, int fontSize, Color accent, bool hover)
-{
-    Color bg = hover ? (Color){ 75, 75, 110, 245 } : (Color){ 48, 48, 70, 235 };
-    DrawRectangleRec(r, bg);
-    DrawRectangleLinesEx(r, 3, hover ? WHITE : accent);
-    int tw = measure_text(text, fontSize);
-    draw_text(text, (int)(r.x + r.width / 2 - tw / 2),
-              (int)(r.y + r.height / 2 - font_size_scaled(fontSize) / 2 - 2), fontSize,
-              hover ? WHITE : RAYWHITE);
 }
 
 // 繪製主選單畫面（8-bit 風格：深咖啡背景 + 厚像素按鈕 + 資源牌匾）
@@ -1743,12 +1740,12 @@ int menu_diff_back_hit(float mx, float my)
 #define WALLET_CY 668.0f
 #define WALLET_RADIUS 40.0f
 
-// 公開給 main.c：點到錢包升級按鈕？0=是, -1=否
+// 公開給 main.c：點到錢包升級按鈕？0=是, -1=否（像素牌匾為方形，命中同步改方形）
 int menu_wallet_hit(float mx, float my)
 {
-    float dx = mx - WALLET_CX;
-    float dy = my - WALLET_CY;
-    if (dx * dx + dy * dy <= WALLET_RADIUS * WALLET_RADIUS) return 0;
+    Rectangle wr = { WALLET_CX - WALLET_RADIUS, WALLET_CY - WALLET_RADIUS,
+                     WALLET_RADIUS * 2, WALLET_RADIUS * 2 };
+    if (CheckCollisionPointRec((Vector2){ mx, my }, wr)) return 0;
     return -1;
 }
 
@@ -2230,21 +2227,13 @@ void game_render(const Game *g)
         if (g->units[i].alive)
             draw_unit(&g->units[i]);
 
-    // UI 頂部列：優先使用頂部列貼圖（1280x44），無圖退回深色半透明列
-    if (sprTopbar.ok)
-    {
-        DrawTexturePro(sprTopbar.tex,
-                       (Rectangle){ 0, 0, (float)SCREEN_WIDTH, 44 },
-                       (Rectangle){ 0, 0, (float)SCREEN_WIDTH, 44 },
-                       (Vector2){ 0, 0 }, 0.0f, WHITE);
-    }
-    else
-    {
-        DrawRectangle(0, 0, SCREEN_WIDTH, 44, (Color){ 40, 40, 60, 200 });
-    }
+    // UI 頂部列：像素木紋頂欄（深木底 + 金上緣 + 深下緣，全寬 44px）
+    DrawRectangle(0, 0, SCREEN_WIDTH, 44, (Color){ 62, 46, 36, 255 });
+    DrawRectangle(0, 0, SCREEN_WIDTH, 3, (Color){ 222, 176, 92, 255 });
+    DrawRectangle(0, 41, SCREEN_WIDTH, 3, (Color){ 26, 18, 14, 255 });
     char buf[64];
     snprintf(buf, sizeof(buf), "存活單位: %d", g->unitCount);
-    draw_text(buf, 20, 12, 20, LIGHTGRAY);
+    draw_text(buf, 20, 12, 20, (Color){ 242, 228, 196, 255 });
 
     // 難度顯示（頂部中央）
     snprintf(buf, sizeof(buf), "難度：%s", difficulty_name(g->difficulty));
@@ -2254,41 +2243,41 @@ void game_render(const Game *g)
     // 金錢：右上角
     snprintf(buf, sizeof(buf), "工人貓: %d", g->money);
     int mw = measure_text(buf, 24);
-    draw_text(buf, SCREEN_WIDTH - mw - 20, 10, 24, GOLD);
+    draw_text(buf, SCREEN_WIDTH - mw - 20, 10, 24, (Color){ 222, 176, 92, 255 });
 
-    // 共用經驗池：右上角、金錢下方（粗體）
+    // 共用經驗池：右上角、金錢下方（粗體；深影增加可讀性）
     snprintf(buf, sizeof(buf), "經驗: %d", g->exp);
     int ew2 = measure_text_bold(buf, 20);
-    draw_text_bold(buf, SCREEN_WIDTH - ew2 - 20, 42, 20, (Color){ 90, 200, 170, 255 });
+    int ex = SCREEN_WIDTH - ew2 - 20;
+    draw_text_bold(buf, ex + 2, 44, 20, (Color){ 18, 12, 10, 200 });
+    draw_text_bold(buf, ex, 42, 20, (Color){ 90, 200, 170, 255 });
 
-    // 錢包升級按鈕（左下角圓形）：顯示等級與下一級費用
+    // 錢包升級按鈕（左下角像素牌匾）：顯示等級與下一級費用
     {
-        Vector2 wmouse = GetMousePosition();
-        float dx = wmouse.x - WALLET_CX;
-        float dy = wmouse.y - WALLET_CY;
-        bool wHover = (dx * dx + dy * dy) <= WALLET_RADIUS * WALLET_RADIUS;
-        
-        // 圓形背景
-        Color circleColor = wHover ? (Color){ 250, 210, 110, 255 } : (Color){ 230, 190, 90, 255 };
-        DrawCircle((int)WALLET_CX, (int)WALLET_CY, (int)WALLET_RADIUS, circleColor);
-        DrawCircleLines((int)WALLET_CX, (int)WALLET_CY, (int)WALLET_RADIUS, 
-                        wHover ? WHITE : (Color){ 180, 140, 60, 255 });
-        
-        // 等級文字（圓形中央）
+        Rectangle wr = { WALLET_CX - WALLET_RADIUS, WALLET_CY - WALLET_RADIUS,
+                         WALLET_RADIUS * 2, WALLET_RADIUS * 2 };
+        bool wHover = CheckCollisionPointRec(GetMousePosition(), wr);
+        bool wPressed = wHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+        pixel_button_bg(wr, (Color){ 222, 176, 92, 255 },   // 金底
+                        (Color){ 250, 216, 136, 255 },      // 亮上緣
+                        (Color){ 140, 96, 36, 255 },        // 深下緣
+                        wHover, wPressed);
+
+        // 等級文字（牌匾上半）
         char lvBuf[16];
         snprintf(lvBuf, sizeof(lvBuf), "Lv%d", g->walletLevel);
         int lw = measure_text(lvBuf, 20);
-        draw_text(lvBuf, (int)(WALLET_CX - lw / 2), (int)(WALLET_CY - 12), 20, 
+        draw_text(lvBuf, (int)(WALLET_CX - lw / 2), (int)(WALLET_CY - 28), 20, 
                   (Color){ 60, 40, 20, 255 });
         
-        // 升級費用（圓形下方）
+        // 升級費用（牌匾下半）
         char costBuf[32];
         if (g->walletLevel >= WALLET_MAX_LEVEL)
             snprintf(costBuf, sizeof(costBuf), "已滿級");
         else
             snprintf(costBuf, sizeof(costBuf), "$%d", game_wallet_next_cost(g));
         int cw = measure_text(costBuf, 16);
-        draw_text(costBuf, (int)(WALLET_CX - cw / 2), (int)(WALLET_CY + 10), 16, 
+        draw_text(costBuf, (int)(WALLET_CX - cw / 2), (int)(WALLET_CY - 2), 16, 
                   (Color){ 60, 40, 20, 255 });
     }
 
@@ -2309,19 +2298,32 @@ void game_render(const Game *g)
         int bw = measure_text(eventText, 34);
         int bx = (SCREEN_WIDTH - bw) / 2;
         int by = 60;
-        DrawRectangle(bx - 24, by - 10, bw + 48, 54, (Color){ 200, 60, 60, 190 });
-        DrawRectangleLines(bx - 24, by - 10, bw + 48, 54, WHITE);
+        Rectangle br = { (float)(bx - 24), (float)(by - 10), (float)(bw + 48), 54 };
+        pixel_rect(br, (Color){ 26, 18, 14, 230 }, 3);                      // 深色外框
+        Rectangle inner = { br.x + 3, br.y + 3, br.width - 6, br.height - 6 };
+        pixel_rect(inner, (Color){ 190, 70, 60, 230 }, 2);                  // 紅底
+        DrawRectangle((int)br.x + 3, (int)br.y + 3, (int)br.width - 6, 2,
+                      (Color){ 222, 176, 92, 255 });                        // 金上緣
+        draw_text(eventText, bx + 2, by + 2, 34, (Color){ 26, 18, 14, 200 });
         draw_text(eventText, bx, by, 34, WHITE);
     }
 
-    // 勝負畫面（訊息 + 兩顆按鈕：重新開始／回主選單）
+    // 勝負畫面（像素面板 + 兩顆厚像素按鈕：重新開始／回主選單）
     if (g->state == STATE_WIN || g->state == STATE_LOSE)
     {
         bool win = (g->state == STATE_WIN);
-        DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 0, 0, 0, 120 });
+        DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 20, 14, 10, 170 });
+
+        // 結算面板：木框 + 奶油底板
+        Rectangle panel = { (SCREEN_WIDTH - 700) / 2.0f, 240, 700, 320 };
+        pixel_panel(panel, (Color){ 150, 100, 50, 255 }, (Color){ 222, 176, 92, 255 },
+                    (Color){ 242, 228, 196, 255 });
+
         const char *msg = win ? "勝利！" : "失敗...";
         int tw = measure_text(msg, 40);
-        draw_text(msg, (SCREEN_WIDTH - tw) / 2, 280, 40, win ? GOLD : RED);
+        Color titleColor = win ? ColorLerp((Color){ 222, 176, 92, 255 }, BLACK, 0.45f)
+                               : ColorLerp((Color){ 210, 70, 70, 255 }, BLACK, 0.35f);
+        draw_text(msg, (SCREEN_WIDTH - tw) / 2, 280, 40, titleColor);
 
         // 勝利結算：顯示本次獲得的貓罐頭＋經驗（及極低機率掉落的角色）
         if (win)
@@ -2334,20 +2336,22 @@ void game_render(const Game *g)
                 snprintf(rBuf, sizeof(rBuf), "獲得 %d 罐頭、%d 經驗",
                          g->rewardTokens, g->rewardExp);
             int rw = measure_text(rBuf, 26);
-            draw_text(rBuf, (SCREEN_WIDTH - rw) / 2, 392, 26, GOLD);
+            draw_text(rBuf, (SCREEN_WIDTH - rw) / 2, 392, 26, (Color){ 90, 65, 40, 255 });
         }
 
-        // 按鈕（重新開始／回主選單）
+        // 按鈕（重新開始＝綠／回主選單＝木色；命中矩形不變）
         Vector2 mouse = GetMousePosition();
+        bool lmb = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
         const char *labels[2] = { "重新開始", "回主選單" };
+        Color bases[2] = { { 96, 170, 88, 255 }, { 150, 100, 50, 255 } };
+        Color lights[2] = { { 156, 216, 132, 255 }, { 222, 176, 92, 255 } };
+        Color darks[2] = { { 46, 96, 44, 255 }, { 90, 60, 30, 255 } };
         for (int i = 0; i < 2; i++)
         {
             Rectangle r = result_button_rect(i);
             bool hover = CheckCollisionPointRec(mouse, r);
-            draw_hover_button(r, labels[i], 28,
-                              i == 0 ? (Color){ 90, 160, 230, 255 }
-                                     : (Color){ 150, 150, 180, 255 },
-                              hover);
+            bool pressed = hover && lmb;
+            pixel_button(r, labels[i], 28, bases[i], lights[i], darks[i], hover, pressed);
         }
     }
 }
