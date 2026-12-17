@@ -45,6 +45,13 @@
 #define CAT_MAX_LEVEL      10      // 每隻貓最高 10 級
 #define CAT_LEVEL_BASE_COST 25     // 升下一級費用 = CAT_LEVEL_BASE_COST × 目前等級
 
+// ===== 工人貓等級（永久升級，提升被動收入的基礎速度）=====
+// 在角色選擇畫面花共用經驗幫「工人貓」升級；每級提升被動收入基礎速度。
+// 存檔保存、永久有效（與戰鬥中會重置的「錢包」是兩套獨立系統）。
+#define WORKER_MAX_LEVEL       10      // 工人貓最高 10 級
+#define WORKER_LEVEL_BASE_COST 25      // 升下一級費用 = WORKER_LEVEL_BASE_COST × 目前等級
+#define WORKER_INCOME_BONUS    0.25f   // 每級被動收入基礎速度 +25%
+
 // ===== 貓罐頭／貓咪抽蛋（meta 進度）=====
 // 勝利必得貓罐頭（數量依難度），罐頭用於抽蛋解鎖新貓咪；
 // 勝利另有極低機率直接掉落一隻未解鎖的貓咪。
@@ -228,6 +235,7 @@ typedef struct {
     // --- 貓咪等級／共用經驗池（跨場次持久化，見 save.c）---
     int  exp;                             // 共用經驗池（所有貓共用，勝利累積）
     int  catLevel[NUM_PLAYER_CATS];       // 每隻貓的獨立等級（1～CAT_MAX_LEVEL）
+    int  workerLevel;                     // 工人貓等級（1～WORKER_MAX_LEVEL），永久，提升被動收入基礎速度
 
     // --- 本場勝利結算（供結果畫面顯示）---
     int rewardTokens;   // 本次勝利獲得的貓罐頭數
@@ -244,7 +252,7 @@ typedef struct {
 void unit_init(Unit *u, UnitType type, int direction, float x, float y);
 void base_init(Base *b, bool isPlayerBase);
 int  unit_cost(UnitType type);   // 取得某類型的出擊費用（供 UI 顯示）
-Unit unit_stats_preview(UnitType type); // 取得某類型的完整數值樣本（供 UI 顯示，含特殊效果欄位）
+Unit unit_stats_preview(UnitType type, int level); // 取得某類型的完整數值樣本（含等級加成，供 UI 顯示）
 void unit_apply_enemy_tier(Unit *u, EnemyTier tier); // 依強度分級設定敵方屬性（character 分支可細化）
 void unit_apply_behavior(Unit *u, UnitBehavior beh); // 套用行為修正（補血/突進）
 void unit_apply_level(Unit *u, int level);         // 依貓咪等級增加 HP／攻擊（固定數值，見 unit.c）
@@ -269,6 +277,8 @@ int  game_token_reward(Difficulty d); // 該難度勝利必得的貓罐頭數
 int  game_exp_reward(Difficulty d);   // 該難度勝利必得的經驗值
 bool game_upgrade_cat(Game *g, int catIndex); // 花經驗幫指定貓升級；成功回傳 true
 int  game_cat_upgrade_cost(const Game *g, int catIndex); // 升到下一級的花費；已滿級回傳 -1
+bool game_upgrade_worker(Game *g);       // 花經驗幫工人貓升級（永久）；成功回傳 true
+int  game_worker_upgrade_cost(const Game *g); // 工人貓升到下一級的花費；已滿級回傳 -1
 
 // --- 特殊關卡（game.c / render.c）---
 const char* special_stage_name(SpecialStage s);   // 特殊關卡中文名
@@ -283,6 +293,8 @@ int  menu_main_hit(float mx, float my);
 int  menu_cat_hit(float mx, float my, float scrollY);
 // 角色選擇畫面：點到哪個卡片的「升級」按鈕？回傳索引，無則 -1
 int  menu_cat_upgrade_hit(float mx, float my, float scrollY);
+// 角色選擇畫面：點到工人貓卡片的「升級」按鈕？回傳 0=是, -1=否
+int  menu_worker_upgrade_hit(float mx, float my, float scrollY);
 // 角色選擇畫面：滑鼠滾輪捲動卡片陣列（回傳 clamped 後的新捲動量）
 float menu_cat_scroll(float cur, float wheel);
 // 角色選擇畫面：點到「完成」按鈕？回傳 0=是, -1=否

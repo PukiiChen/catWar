@@ -6,7 +6,8 @@
 //   <diffCleared 0/1 × NUM_DIFFICULTIES>
 //   <exp>                       （共用經驗池）
 //   <catLevel × NUM_PLAYER_CATS>（每隻貓等級，1～CAT_MAX_LEVEL）
-// 舊存檔（沒有經驗／等級欄位）仍可讀取：等級預設 1、經驗預設 0。
+//   <workerLevel>               （工人貓等級，1～WORKER_MAX_LEVEL）
+// 舊存檔（沒有經驗／等級／工人貓欄位）仍可讀取：等級預設 1、經驗預設 0。
 #include "save.h"
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,7 @@ static void save_defaults(Game *g)
     g->exp = 0;
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
         g->catLevel[i] = 1;
+    g->workerLevel = 1;
 }
 
 void save_load(Game *g)
@@ -72,6 +74,10 @@ void save_load(Game *g)
             ok = (fscanf(f, "%d", &levels[i]) == 1);
     }
 
+    // 工人貓等級也是後加的欄位：舊存檔讀不到就維持預設 1 級
+    int workerLv = 1;
+    bool hasWorker = (fscanf(f, "%d", &workerLv) == 1);
+
     fclose(f);
     if (!ok) return; // 前三段讀取不完整：用預設值
 
@@ -92,6 +98,13 @@ void save_load(Game *g)
             g->catLevel[i] = lv;
         }
     }
+    if (hasWorker)
+    {
+        int wl = workerLv;
+        if (wl < 1) wl = 1;
+        if (wl > WORKER_MAX_LEVEL) wl = WORKER_MAX_LEVEL;
+        g->workerLevel = wl;
+    }
 }
 
 void save_save(const Game *g)
@@ -111,5 +124,6 @@ void save_save(const Game *g)
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
         fprintf(f, "%d ", g->catLevel[i]);
     fprintf(f, "\n");
+    fprintf(f, "%d\n", g->workerLevel);
     fclose(f);
 }

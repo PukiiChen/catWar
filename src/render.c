@@ -30,6 +30,7 @@ static const char *const ui_texts[] = {
     "貓咪大戰爭", "選擇角色", "開始遊戲", "挑好貓咪、選個關卡，出發！",
     // 角色選擇畫面
     "角色選擇", "最多選 5 隻出擊貓咪", "已選", "完成", "點擊卡片查看詳情", "費用",
+    "Lv %d  收入加成 %d%%",
     // 角色選擇：詳細面板（數值＋特殊技能＋加入／退出隊伍）
     "屬性", "血量", "攻擊", "速度", "射程", "間隔", "特殊技能", "無",
     "緩速：%d%% 機率，持續 %.0f 秒",
@@ -840,9 +841,11 @@ static Rectangle cat_card_upgrade_rect(int i, float scrollY)
 }
 
 // 角色選擇：滑鼠滾輪捲動卡片陣列。內容未超出可見範圍時捲動量維持 0。
+// （含第 13 格的工人貓卡片，共 NUM_PLAYER_CATS + 1 張）
 float menu_cat_scroll(float cur, float wheel)
 {
-    int rows = (NUM_PLAYER_CATS + CAT_CARD_COLS - 1) / CAT_CARD_COLS;
+    int cards = NUM_PLAYER_CATS + 1;
+    int rows = (cards + CAT_CARD_COLS - 1) / CAT_CARD_COLS;
     float gridBottom = (float)CAT_CARD_Y + (rows - 1) * (CAT_CARD_H + CAT_CARD_GAP_Y) + CAT_CARD_H;
     float maxUp = gridBottom - (DONE_BTN_Y - 10.0f); // 陣列最多可上推的距離
     if (maxUp < 0) maxUp = 0;
@@ -1017,7 +1020,9 @@ static void draw_cat_detail(const Game *g)
     int idx = g->catDetail;
     if (idx < 0 || idx >= NUM_PLAYER_CATS) return;
     UnitType ct = (UnitType)idx;
-    Unit st = unit_stats_preview(ct);
+    int lv = g->catLevel[idx];
+    if (lv < 1) lv = 1;  // 防呆：存檔異常時至少顯示 1 級
+    Unit st = unit_stats_preview(ct, lv);
     bool unlocked = g->catUnlocked[idx];
     bool picked = g->catPicked[idx];
     Vector2 mouse = GetMousePosition();
@@ -1043,7 +1048,7 @@ static void draw_cat_detail(const Game *g)
     draw_text(name, faceCx - nw / 2, (int)(p.y + 245), 30, RAYWHITE);
 
     char buf[64];
-    snprintf(buf, sizeof(buf), "費用 %d", st.cost);
+    snprintf(buf, sizeof(buf), "Lv %d  費用 %d", lv, st.cost);
     int cw2 = measure_text(buf, 20);
     draw_text(buf, faceCx - cw2 / 2, (int)(p.y + 290), 20, GOLD);
 
@@ -1251,6 +1256,61 @@ static void draw_cat_select(const Game *g)
                   maxed   ? (Color){ 230, 175, 80, 255 }
                   : afford ? (Color){ 170, 245, 190, 255 }
                            : (Color){ 235, 160, 160, 255 });
+    }
+
+    // 工人貓卡片（永久升級：提升被動收入基礎速度；排在格子第 13 格）
+    {
+        Rectangle r = cat_card_rect(NUM_PLAYER_CATS, g->catScroll);
+        bool hover = CheckCollisionPointRec(mouse, r);
+        DrawRectangleRec(r, (Color){ 58, 52, 40, 240 });
+        DrawRectangleLinesEx(r, 3, hover ? WHITE : (Color){ 230, 175, 80, 255 });
+
+        // 金幣圖示（金色圓＋深金環）
+        int faceCx = (int)(r.x + CAT_CARD_W / 2.0f);
+        int faceCy = (int)(r.y + 6 + 22);
+        DrawCircle(faceCx, faceCy, 20, GOLD);
+        DrawCircleLines(faceCx, faceCy, 20, (Color){ 150, 105, 30, 255 });
+
+        // 名稱
+        const char *wname = "工人貓";
+        int nw = measure_text(wname, 22);
+        draw_text(wname, (int)(r.x + CAT_CARD_W / 2 - nw / 2), (int)(r.y + 52), 22, RAYWHITE);
+
+        // 等級＋收入加成
+        int wlv = g->workerLevel;
+        if (wlv < 1) wlv = 1;  // 防呆：存檔異常時至少顯示 1 級
+        int bonusPct = (int)(WORKER_INCOME_BONUS * 100.0f * (float)(wlv - 1));
+        char wbuf[48];
+        snprintf(wbuf, sizeof(wbuf), "Lv %d  收入加成 %d%%", wlv, bonusPct);
+        int bw = measure_text(wbuf, 16);
+        draw_text(wbuf, (int)(r.x + CAT_CARD_W / 2 - bw / 2), (int)(r.y + 80), 16, GOLD);
+
+        // 升級按鈕（與貓咪卡片同款樣式）
+        bool wMaxed = (wlv >= WORKER_MAX_LEVEL);
+        int wCost = game_worker_upgrade_cost(g);
+        bool wAfford = (g->exp >= wCost);
+        Rectangle ur = cat_card_upgrade_rect(NUM_PLAYER_CATS, g->catScroll);
+        bool wHover = CheckCollisionPointRec(mouse, ur);
+        Color wBg = wMaxed   ? (Color){ 88, 76, 46, 245 }
+                  : wAfford ? (Color){ 60, 95, 72, 245 }
+                            : (Color){ 90, 55, 55, 245 };
+        if (wHover)
+            wBg = wMaxed   ? (Color){ 112, 98, 60, 250 }
+                  : wAfford ? (Color){ 82, 125, 98, 250 }
+                            : (Color){ 120, 70, 70, 250 };
+        DrawRectangleRec(ur, wBg);
+        DrawRectangleLinesEx(ur, 2, wMaxed   ? (Color){ 230, 175, 80, 255 }
+                                      : wAfford ? (Color){ 120, 220, 140, 255 }
+                                                : (Color){ 200, 100, 100, 255 });
+        char wupgBuf[32];
+        const char *wupgLabel = wMaxed ? "已滿級"
+                                      : (snprintf(wupgBuf, sizeof(wupgBuf), "升級 %d 經驗", wCost), wupgBuf);
+        int uw = measure_text(wupgLabel, 16);
+        draw_text(wupgLabel, (int)(ur.x + UPG_BTN_W / 2 - uw / 2),
+                  (int)(ur.y + (UPG_BTN_H - font_size_scaled(16)) / 2), 16,
+                  wMaxed   ? (Color){ 230, 175, 80, 255 }
+                  : wAfford ? (Color){ 170, 245, 190, 255 }
+                            : (Color){ 235, 160, 160, 255 });
     }
 
     // 完成按鈕（回主選單）
@@ -1496,6 +1556,15 @@ int menu_cat_upgrade_hit(float mx, float my, float scrollY)
         if (CheckCollisionPointRec(p, cat_card_upgrade_rect(i, scrollY)))
             return i;
     }
+    return -1;
+}
+
+// 公開給 main.c：判斷滑鼠點到工人貓卡片的「升級」按鈕
+int menu_worker_upgrade_hit(float mx, float my, float scrollY)
+{
+    Vector2 p = { mx, my };
+    if (CheckCollisionPointRec(p, cat_card_upgrade_rect(NUM_PLAYER_CATS, scrollY)))
+        return 0;
     return -1;
 }
 

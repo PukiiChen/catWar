@@ -47,6 +47,7 @@ void game_meta_defaults(Game *g)
     g->exp = 0;
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
         g->catLevel[i] = 1;
+    g->workerLevel = 1;
     g->gachaLast = -3; // -3=還沒抽過（-1=罐頭不足, -2=全解鎖, >=0=解鎖索引）
 }
 
@@ -602,12 +603,13 @@ void game_update(Game *g, float dt)
 
     const DifficultyConfig *cfg = difficulty_config(g->difficulty);
 
-    // 被動收入（依難度倍率縮放 × 錢包等級加成）
+    // 被動收入（依難度倍率縮放 × 錢包等級加成 × 工人貓等級加成）
     float walletMul = 1.0f + WALLET_INCOME_BONUS * (float)(g->walletLevel - 1);
+    float workerMul = 1.0f + WORKER_INCOME_BONUS * (float)(g->workerLevel - 1);
     float incomeMul = cfg->incomeMul;
     // 有錢人的遊戲：收入 x5
     if (g->specialStage == SPECIAL_RICH) incomeMul *= 5.0f;
-    g->incomeAccrue += INCOME_RATE * incomeMul * walletMul * dt;
+    g->incomeAccrue += INCOME_RATE * incomeMul * walletMul * workerMul * dt;
     if (g->incomeAccrue >= 1.0f)
     {
         int add = (int)g->incomeAccrue;
@@ -752,12 +754,12 @@ int game_exp_reward(Difficulty d)
 {
     switch (d)
     {
-        case DIFF_EASY:      return 15;
-        case DIFF_NORMAL:    return 25;
-        case DIFF_HARD:      return 40;
-        case DIFF_EXTREME:   return 60;
-        case DIFF_NIGHTMARE: return 80;
-        default:             return 15;
+        case DIFF_EASY:      return 50;
+        case DIFF_NORMAL:    return 70;
+        case DIFF_HARD:      return 100;
+        case DIFF_EXTREME:   return 150;
+        case DIFF_NIGHTMARE: return 500;
+        default:             return 50;
     }
 }
 
@@ -780,6 +782,26 @@ bool game_upgrade_cat(Game *g, int catIndex)
     if (g->exp < cost) return false;     // 經驗不足
     g->exp -= cost;
     g->catLevel[catIndex]++;
+    return true;
+}
+
+// 工人貓升到下一級的花費 = WORKER_LEVEL_BASE_COST × 目前等級；已滿級回傳 -1
+int game_worker_upgrade_cost(const Game *g)
+{
+    if (g->workerLevel >= WORKER_MAX_LEVEL) return -1;
+    return WORKER_LEVEL_BASE_COST * g->workerLevel;
+}
+
+// 花共用經驗幫工人貓升級（永久，提升被動收入基礎速度）：
+// 成功扣經驗、等級 +1 並回傳 true；已滿級／經驗不足回傳 false。
+// 呼叫端負責 save_save() 持久化。
+bool game_upgrade_worker(Game *g)
+{
+    int cost = game_worker_upgrade_cost(g);
+    if (cost < 0) return false;          // 已滿級
+    if (g->exp < cost) return false;     // 經驗不足
+    g->exp -= cost;
+    g->workerLevel++;
     return true;
 }
 

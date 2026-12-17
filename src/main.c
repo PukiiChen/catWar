@@ -154,6 +154,14 @@ int main(void)
                         else
                             audio_play_denied(); // 經驗不足或已滿級
                     }
+                    else if (menu_worker_upgrade_hit(mx, my, game.catScroll) >= 0)
+                    {
+                        // 工人貓（永久）：花共用經驗提升被動收入基礎速度
+                        if (game_upgrade_worker(&game))
+                            save_save(&game);
+                        else
+                            audio_play_denied(); // 經驗不足或已滿級
+                    }
                     else
                     {
                         int c = menu_cat_hit(mx, my, game.catScroll);
