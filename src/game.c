@@ -224,7 +224,7 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     // 玩家方：先檢查金錢，不足則直接拒絕（不建立單位）並給反饋
     if (side == 1 && g->money < unit_cost(type))
     {
-        audio_play_deny();
+        audio_play_denied();
         g->denyTimer = 1.0f;   // 觸發「錢不夠！」視覺提示
         return;
     }
@@ -264,7 +264,10 @@ void game_spawnUnit(Game *g, UnitType type, int side)
     // 註：敵方出怪已改由 game_update 的難度排程（game_spawnEnemy）處理，
     //     此函式僅供玩家方出擊使用。
     if (side == 1)
+    {
         g->money -= u->cost;
+        audio_play_spawn();   // 玩家出擊音效（敵方出擊無聲）
+    }
 }
 
 // 計算「前方最近的同陣營單位」距離（沿移動方向）。
@@ -322,6 +325,7 @@ static void hit_unit(Game *g, Unit *attacker, Unit *target)
     if (target->hp <= 0.0f)
     {
         target->alive = false;
+        audio_play_death();
         // 玩家方單位擊殺敵方單位：獲得目標身上的金錢（main 玩家單位 direction 為 -1）
         if (attacker->direction == -1)
         {
@@ -676,18 +680,21 @@ void game_update(Game *g, float dt)
     if (g->enemyBase.hp <= 0)
     {
         g->state = STATE_WIN;
+        audio_play_win();
         game_on_victory(g);
         g->walletLevel = 1; // 每場比賽後重置錢包等級
     }
     else if (g->playerBase.hp <= 0)
     {
         g->state = STATE_LOSE;
+        audio_play_lose();
         g->walletLevel = 1; // 每場比賽後重置錢包等級
     }
     // 快節奏：生存 90 秒即勝利
     else if (g->specialStage == SPECIAL_FAST && g->elapsedTime >= 90.0f)
     {
         g->state = STATE_WIN;
+        audio_play_win();
         game_on_victory(g);
         g->walletLevel = 1;
     }

@@ -52,6 +52,7 @@ int main(void)
 {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Cat War - 貓咪大戰爭");
     SetTargetFPS(60);
+    InitAudioDevice();   // 載入/播放音效前必須先初始化音訊裝置
     srand((unsigned)time(NULL)); // 出怪隨機種子
 
     Game game;
@@ -150,7 +151,7 @@ int main(void)
                         if (game_upgrade_cat(&game, u))
                             save_save(&game); // 升級成功才需存檔
                         else
-                            audio_play_deny(); // 經驗不足或已滿級
+                            audio_play_denied(); // 經驗不足或已滿級
                     }
                     else
                     {
@@ -311,6 +312,8 @@ int main(void)
         if (game.state == STATE_WIN && prevState != STATE_WIN)
             save_save(&game);
 
+        audio_update();   // BGM 串流更新（每幀必須）
+
         // --- 繪製 ---
         BeginDrawing();
             game_render(&game);
@@ -396,6 +399,8 @@ int main(void)
         }
     }
 
+    audio_shutdown();   // 釋放 BGM 串流
     CloseWindow();
+    CloseAudioDevice();
     return 0;
 }

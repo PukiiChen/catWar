@@ -298,7 +298,13 @@ int  menu_special_hit(float mx, float my);
 // 特殊關卡選擇：點到「回主選單」？0=是, -1=否
 int  menu_special_back_hit(float mx, float my);
 void audio_init(void);
-void audio_play_hit(void);
-void audio_play_deny(void);   // 玩家動作被拒絕（金錢不足等）
+void audio_update(void);     // 每幀呼叫：更新 BGM 串流
+void audio_shutdown(void);   // 關閉前呼叫：釋放 BGM
+void audio_play_hit(void);    // 攻擊命中
+void audio_play_spawn(void);  // 玩家出擊
+void audio_play_death(void);  // 單位死亡
+void audio_play_denied(void); // 錢不夠／動作被拒絕
+void audio_play_win(void);    // 勝利
+void audio_play_lose(void);   // 失敗
 
 #endif // GAME_H
