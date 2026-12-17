@@ -390,8 +390,14 @@ int main(void)
                         game.state = STATE_CAT_SELECT;
                         testStep = 12;
                         break;
-                    case 12: // 截圖：角色選擇（含升級按鈕）→ 結束
+                    case 12: // 截圖：角色選擇（含升級按鈕）→ 進裸奔選擇畫面
                         TakeScreenshot("test_10_catselect.png");
+                        game.state = STATE_NAKED_SELECT;
+                        game.nakedCat = -1;  // 重置選擇（與正式進入一致）
+                        testStep = 13;
+                        break;
+                    case 13: // 截圖：裸奔選擇畫面 → 結束
+                        TakeScreenshot("test_11_naked.png");
                         CloseWindow();
                         return 0;
                     default: break;

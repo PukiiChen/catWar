@@ -206,24 +206,6 @@ static int measure_text(const char *text, int fontSize)
     return MeasureText(text, fontSize);
 }
 
-// ===== 資源顯示（左上角：貓罐頭 + 經驗值）=====
-// 在所有非戰鬥畫面顯示，讓玩家隨時看到資源數量。
-static void draw_resources(const Game *g)
-{
-    char buf[64];
-    int y = 16;
-    int x = 16;
-    
-    // 貓罐頭
-    snprintf(buf, sizeof(buf), "貓罐頭: %d", g->tokens);
-    draw_text(buf, x, y, 20, GOLD);
-    y += 28;
-    
-    // 經驗值
-    snprintf(buf, sizeof(buf), "經驗值: %d", g->exp);
-    draw_text(buf, x, y, 20, (Color){ 90, 200, 170, 255 });
-}
-
 // 粗體文字：raylib 的字型沒有粗體字重，改用「偽粗體」——
 // 把同一行字在上下左右各偏移 1 像素重繪，筆畫疊在一起就看起來變粗。
 static void draw_text_bold(const char *text, int x, int y, int fontSize, Color color)
@@ -485,33 +467,8 @@ static void draw_cat_face(UnitType type, int cx, int cy, int size)
     }
 }
 
-// 敵方單位外觀色：依「行為」明顯區分（補血/突進/戰鬥），
-// 戰鬥型再依 tier 使用完全不同的顏色（每級差異明顯）。
-static Color enemy_color(const Unit *u)
-{
-    switch (u->behavior)
-    {
-        case BEHAVIOR_HEALER: return (Color){ 50, 180, 90, 255 };   // 鮮綠（比玩家補血貓深）
-        case BEHAVIOR_RUSHER: return (Color){ 220, 60, 60, 255 };   // 鮮紅
-        case BEHAVIOR_FIGHTER:
-        default: break;
-    }
-    // 戰鬥型：每級使用完全不同的顏色
-    int t = u->tier; // 0~4
-    if (t < 0) t = 0;
-    if (t > 4) t = 4;
-    static const Color tierColors[5] = {
-        { 180, 180, 200, 255 },  // tier0 嘍嘍：淺灰藍
-        { 140, 140, 180, 255 },  // tier1 普通：灰藍
-        { 100, 100, 150, 255 },  // tier2 強：深藍紫
-        { 70, 70, 120, 255 },    // tier3 精英：暗紫
-        { 40, 40, 80, 255 }      // tier4 王：深黑紫
-    };
-    return tierColors[t];
-}
-
 // 繪製單一單位（像素貼圖優先，無貼圖時退回幾何貓臉）＋ 血量條
-// 所有貓統一 48px 身高；敵方強弱以顏色＋行為標記（十字/尖刺/星星）區分。
+// 所有貓統一 48px 身高；敵方強弱以行為標記（十字/尖刺/星星）區分。
 static void draw_unit(const Unit *u)
 {
     if (!u->alive) return;
@@ -793,6 +750,127 @@ int spawn_button_hit(float mx, float my, const Game *g)
     return -1;
 }
 
+// ===== 8-bit 像素 UI helper =====
+// 統一風格：階梯狀切角（無圓角）、整數座標、銳利邊緣、無漸層。
+
+// 階梯角像素矩形：四角各切掉 step 像素，形成 8-bit 輪廓
+static void pixel_rect(Rectangle r, Color c, int step)
+{
+    int x = (int)r.x, y = (int)r.y, w = (int)r.width, h = (int)r.height;
+    if (step < 1) step = 1;
+    DrawRectangle(x + step, y, w - 2 * step, h, c);
+    DrawRectangle(x, y + step, w, h - 2 * step, c);
+}
+
+// 單個爪印：1 個大肉墊 + 3 趾（約 18x18 像素）
+static void draw_paw(int x, int y, Color c)
+{
+    DrawRectangle(x, y + 6, 16, 12, c);
+    DrawRectangle(x - 2, y - 2, 6, 6, c);
+    DrawRectangle(x + 6, y - 6, 6, 6, c);
+    DrawRectangle(x + 14, y - 2, 6, 6, c);
+}
+
+// 深咖啡像素背景：底色 + 稀疏低對比爪印（固定位置，不會閃爍）
+static void draw_pixel_bg(void)
+{
+    ClearBackground((Color){ 40, 30, 26, 255 });
+    Color paw = (Color){ 51, 39, 33, 255 };
+    static const int pts[][2] = {
+        { 90, 590 }, { 230, 110 }, { 380, 630 }, { 540, 80 },
+        { 720, 610 }, { 880, 130 }, { 1010, 540 }, { 1160, 190 },
+        { 1210, 620 }, { 60, 280 }, { 640, 340 }, { 1090, 380 },
+    };
+    for (int i = 0; i < (int)(sizeof(pts) / sizeof(pts[0])); i++)
+        draw_paw(pts[i][0], pts[i][1], paw);
+}
+
+// 像素面板：厚木Gold框 + 奶油底板（供中央面板／模態視窗使用）
+static void pixel_panel(Rectangle r, Color frame, Color frameHi, Color base)
+{
+    pixel_rect(r, frame, 4);
+    DrawRectangle((int)r.x + 4, (int)r.y, (int)r.width - 8, 3, frameHi); // 框上緣亮邊
+    Rectangle inner = { r.x + 6, r.y + 6, r.width - 12, r.height - 12 };
+    pixel_rect(inner, base, 3);
+}
+
+// 像素牌匾（資源徽章）：深木底 + 金邊 + 像素圖示 + 文字
+// iconType: 0=貓罐頭（罐子）, 1=經驗值（星星）
+static void pixel_plaque(Rectangle r, const char *text, int fontSize, Color textColor, int iconType)
+{
+    pixel_rect(r, (Color){ 26, 18, 14, 255 }, 3);                       // 深色外框
+    Rectangle inner = { r.x + 3, r.y + 3, r.width - 6, r.height - 6 };
+    pixel_rect(inner, (Color){ 62, 46, 36, 255 }, 2);                   // 深木底
+    DrawRectangle((int)r.x + 3, (int)r.y + 3, (int)r.width - 6, 2,
+                  (Color){ 222, 176, 92, 255 });                        // 金色上緣
+    // 圖示（16x16，左側垂直置中）
+    int ix = (int)r.x + 12;
+    int iy = (int)r.y + ((int)r.height - 16) / 2;
+    if (iconType == 0)
+    {
+        DrawRectangle(ix, iy, 16, 3, (Color){ 170, 170, 180, 255 });      // 罐蓋
+        DrawRectangle(ix + 1, iy + 3, 14, 13, (Color){ 205, 205, 215, 255 }); // 罐身
+        DrawRectangle(ix + 1, iy + 7, 14, 5, (Color){ 222, 120, 80, 255 });   // 標籤
+    }
+    else
+    {
+        Color star = (Color){ 240, 200, 90, 255 };
+        DrawRectangle(ix + 6, iy, 4, 16, star);     // 直線
+        DrawRectangle(ix, iy + 6, 16, 4, star);     // 橫線
+        DrawRectangle(ix + 2, iy + 2, 3, 3, star);
+        DrawRectangle(ix + 11, iy + 2, 3, 3, star);
+        DrawRectangle(ix + 2, iy + 11, 3, 3, star);
+        DrawRectangle(ix + 11, iy + 11, 3, 3, star);
+    }
+    // 文字
+    draw_text(text, (int)r.x + 36, (int)r.y + ((int)r.height - fontSize) / 2 - 2,
+              fontSize, textColor);
+}
+
+// 厚像素按鈕：亮上緣 + 厚深下緣；懸停提亮；按下整體下移 3px、下緣變薄。
+// 只影響視覺，命中矩形不變（hit-test 無需更動）。
+static void pixel_button(Rectangle r, const char *text, int fontSize,
+                         Color base, Color light, Color dark, bool hover, bool pressed)
+{
+    int dy = pressed ? 3 : 0;
+    int x = (int)r.x, y = (int)r.y + dy;
+    int w = (int)r.width, h = (int)r.height - dy;
+    Color b = hover ? ColorLerp(base, WHITE, 0.18f) : base;
+
+    pixel_rect((Rectangle){ (float)x, (float)y, (float)w, (float)h },
+               (Color){ 26, 18, 14, 255 }, 4);                          // 深色外框
+    pixel_rect((Rectangle){ (float)(x + 4), (float)(y + 4), (float)(w - 8), (float)(h - 8) },
+               b, 3);                                                   // 主體
+    DrawRectangle(x + 7, y + 4, w - 14, 4, light);                      // 上亮緣
+    int botH = pressed ? 5 : 9;
+    DrawRectangle(x + 7, y + h - 4 - botH, w - 14, botH, dark);         // 下厚深緣
+    // 文字（1px 深影增加可讀性；文字本身維持 1:1 清晰）
+    int tw = measure_text(text, fontSize);
+    int tx = x + (w - tw) / 2;
+    int ty = y + (h - fontSize) / 2 - 2;
+    draw_text(text, tx + 2, ty + 2, fontSize, (Color){ 26, 18, 14, 200 });
+    draw_text(text, tx, ty, fontSize, WHITE);
+}
+
+// 小像素按鈕（卡片內小按鈕用）：更細的框與緣
+static void pixel_button_s(Rectangle r, const char *text, int fontSize,
+                           Color base, Color light, Color dark, bool hover, bool pressed)
+{
+    int dy = pressed ? 2 : 0;
+    int x = (int)r.x, y = (int)r.y + dy;
+    int w = (int)r.width, h = (int)r.height - dy;
+    Color b = hover ? ColorLerp(base, WHITE, 0.18f) : base;
+    pixel_rect((Rectangle){ (float)x, (float)y, (float)w, (float)h }, (Color){ 26, 18, 14, 255 }, 2);
+    pixel_rect((Rectangle){ (float)(x + 2), (float)(y + 2), (float)(w - 4), (float)(h - 4) }, b, 2);
+    DrawRectangle(x + 4, y + 2, w - 8, 2, light);
+    int botH = pressed ? 3 : 4;
+    DrawRectangle(x + 4, y + h - 2 - botH, w - 8, botH, dark);
+    int tw = measure_text(text, fontSize);
+    int tx = x + (w - tw) / 2;
+    int ty = y + (h - fontSize) / 2 - 1;
+    draw_text(text, tx, ty, fontSize, WHITE);
+}
+
 // ===== 主選單 =====
 
 #define MAIN_BTN_W 440
@@ -895,6 +973,13 @@ static Rectangle team_button_rect(void)
                         (float)TEAM_BTN_W, (float)TEAM_BTN_H };
 }
 
+// 詳細面板右上角像素關閉按鈕矩形
+static Rectangle detail_close_rect(void)
+{
+    Rectangle p = detail_panel_rect();
+    return (Rectangle){ p.x + p.width - 46, p.y + 12, 34, 34 };
+}
+
 // ===== 關卡（難度）選擇畫面：輪播式選關（左右箭頭切換） =====
 
 #define DIFF_CARD_W   720
@@ -980,35 +1065,62 @@ static void draw_hover_button(Rectangle r, const char *text, int fontSize, Color
               hover ? WHITE : RAYWHITE);
 }
 
-// 繪製主選單畫面（標題 + 大按鈕，滑鼠懸停效果）
-static void draw_menu(void)
+// 繪製主選單畫面（8-bit 風格：深咖啡背景 + 厚像素按鈕 + 資源牌匾）
+static void draw_menu_plaques(const Game *g);
+static void draw_menu(const Game *g)
 {
     Vector2 mouse = GetMousePosition();
+    bool lmb = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
 
-    // 標題
+    // 標題：深影 + 奶油色主體
     const char *title = "貓咪大戰爭";
     int tw = measure_text(title, 64);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 120, 64, (Color){ 60, 60, 90, 255 });
+    int tx = (SCREEN_WIDTH - tw) / 2;
+    draw_text(title, tx + 3, 123, 64, (Color){ 18, 12, 10, 255 });
+    draw_text(title, tx, 120, 64, (Color){ 242, 228, 196, 255 });
 
     // 副標題
     const char *sub = "挑好貓咪、選個關卡，出發！";
     int sw = measure_text(sub, 24);
-    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 232, 24, (Color){ 110, 110, 140, 255 });
+    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 232, 24, (Color){ 190, 164, 126, 255 });
 
-    // 三顆大按鈕：選擇角色 / 開始遊戲 / 貓咪抽蛋
+    // 三顆大按鈕：選擇角色（綠）／開始遊戲（金）／貓咪抽蛋（紫）
     const char *labels[MAIN_BTN_COUNT] = { "選擇角色", "開始遊戲", "貓咪抽蛋" };
-    Color accents[MAIN_BTN_COUNT] = {
-        { 120, 200, 140, 255 },  // 選擇角色：綠
-        { 90, 160, 230, 255 },   // 開始遊戲：藍
-        { 175, 115, 220, 255 },  // 貓咪抽蛋：紫
+    Color bases[MAIN_BTN_COUNT] = {
+        { 96, 170, 88, 255 },   // 綠
+        { 222, 176, 92, 255 },  // 金
+        { 150, 96, 190, 255 },  // 紫
+    };
+    Color lights[MAIN_BTN_COUNT] = {
+        { 156, 216, 132, 255 },
+        { 250, 216, 136, 255 },
+        { 198, 150, 232, 255 },
+    };
+    Color darks[MAIN_BTN_COUNT] = {
+        { 46, 96, 44, 255 },
+        { 140, 96, 36, 255 },
+        { 88, 50, 118, 255 },
     };
     for (int i = 0; i < MAIN_BTN_COUNT; i++)
     {
         Rectangle r = main_button_rect(i);
         bool hover = CheckCollisionPointRec(mouse, r);
-        draw_hover_button(r, labels[i], 34, accents[i], hover);
+        bool pressed = hover && lmb;
+        pixel_button(r, labels[i], 34, bases[i], lights[i], darks[i], hover, pressed);
     }
-    // 資源顯示（貓罐頭＋經驗值）由 draw_resources() 統一畫在左上角
+
+    // 資源徽章（左上角）：貓罐頭 + 經驗值像素牌匾
+    draw_menu_plaques(g);
+}
+
+// 左上角資源像素牌匾（各選單畫面共用）
+static void draw_menu_plaques(const Game *g)
+{
+    char buf[64];
+    snprintf(buf, sizeof(buf), "貓罐頭: %d", g->tokens);
+    pixel_plaque((Rectangle){ 16, 14, 224, 42 }, buf, 20, GOLD, 0);
+    snprintf(buf, sizeof(buf), "經驗值: %d", g->exp);
+    pixel_plaque((Rectangle){ 16, 64, 224, 42 }, buf, 20, (Color){ 120, 220, 190, 255 }, 1);
 }
 
 // ===== 角色選擇：詳細面板 =====
@@ -1016,9 +1128,9 @@ static void draw_menu(void)
 // 繪製一行數值：左側標籤、右側數值（右對齊）
 static void draw_stat_row(float x, float y, float w, const char *label, const char *value)
 {
-    draw_text(label, (int)x, (int)y, 19, (Color){ 150, 150, 175, 255 });
+    draw_text(label, (int)x, (int)y, 19, (Color){ 110, 85, 60, 255 });
     int vw = measure_text(value, 19);
-    draw_text(value, (int)(x + w - vw), (int)y, 19, RAYWHITE);
+    draw_text(value, (int)(x + w - vw), (int)y, 19, (Color){ 60, 40, 25, 255 });
 }
 
 // 繪製貓咪詳細面板（模態）：貓臉＋名稱＋屬性數值＋特殊技能＋加入／退出隊伍按鈕。
@@ -1034,11 +1146,22 @@ static void draw_cat_detail(const Game *g)
     Vector2 mouse = GetMousePosition();
 
     // 半透明背景（壓暗後方的卡片陣列）
-    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 20, 20, 30, 150 });
+    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 20, 14, 10, 170 });
 
     Rectangle p = detail_panel_rect();
-    DrawRectangleRec(p, (Color){ 42, 42, 62, 250 });
-    DrawRectangleLinesEx(p, 3, (Color){ 110, 110, 140, 255 });
+    pixel_panel(p, (Color){ 150, 100, 50, 255 }, (Color){ 222, 176, 92, 255 },
+                (Color){ 242, 228, 196, 255 });
+
+    // 右上角像素關閉按鈕（方形＋×）
+    {
+        Rectangle cb = detail_close_rect();
+        bool cbHover = CheckCollisionPointRec(mouse, cb);
+        pixel_rect(cb, (Color){ 26, 18, 14, 255 }, 3);
+        pixel_rect((Rectangle){ cb.x + 3, cb.y + 3, cb.width - 6, cb.height - 6 },
+                   cbHover ? (Color){ 240, 150, 120, 255 } : (Color){ 200, 90, 70, 255 }, 2);
+        DrawLine((int)cb.x + 11, (int)cb.y + 11, (int)cb.x + 23, (int)cb.y + 23, WHITE);
+        DrawLine((int)cb.x + 23, (int)cb.y + 11, (int)cb.x + 11, (int)cb.y + 23, WHITE);
+    }
 
     // --- 左欄：貓臉＋名稱＋費用 ---
     int faceCx = (int)(p.x + 165);
@@ -1051,17 +1174,17 @@ static void draw_cat_detail(const Game *g)
     }
     const char *name = unit_name(ct);
     int nw = measure_text(name, 30);
-    draw_text(name, faceCx - nw / 2, (int)(p.y + 245), 30, RAYWHITE);
+    draw_text(name, faceCx - nw / 2, (int)(p.y + 245), 30, (Color){ 60, 40, 25, 255 });
 
     char buf[64];
     snprintf(buf, sizeof(buf), "費用 %d", st.cost);
     int cw2 = measure_text(buf, 20);
-    draw_text(buf, faceCx - cw2 / 2, (int)(p.y + 290), 20, GOLD);
+    draw_text(buf, faceCx - cw2 / 2, (int)(p.y + 290), 20, (Color){ 150, 100, 40, 255 });
 
     // --- 右欄：屬性數值 ---
     float rx = p.x + 320;          // 右欄起始 x
     float rw = p.width - 352;      // 右欄寬度
-    draw_text("屬性", (int)rx, (int)(p.y + 22), 21, (Color){ 150, 150, 175, 255 });
+    draw_text("屬性", (int)rx, (int)(p.y + 22), 21, (Color){ 120, 85, 50, 255 });
 
     float sy = p.y + 56;           // 數值列起始 y
     const float rowH = 30;
@@ -1078,70 +1201,78 @@ static void draw_cat_detail(const Game *g)
 
     // --- 右欄：特殊技能 ---
     float ky = sy + rowH * 5 + 14;
-    draw_text("特殊技能", (int)rx, (int)ky, 21, (Color){ 150, 150, 175, 255 });
+    draw_text("特殊技能", (int)rx, (int)ky, 21, (Color){ 120, 85, 50, 255 });
     ky += 32;
     int skillCount = 0;
     if (st.slowChance > 0.0f)
     {
         snprintf(buf, sizeof(buf), "緩速：%d%% 機率，持續 %.0f 秒",
                  (int)(st.slowChance * 100.0f), st.slowDuration);
-        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 130, 200, 255, 255 });
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 60, 110, 170, 255 });
         ky += 26; skillCount++;
     }
     if (st.freezeChance > 0.0f)
     {
         snprintf(buf, sizeof(buf), "暫停：%d%% 機率，持續 %.0f 秒",
                  (int)(st.freezeChance * 100.0f), st.freezeDuration);
-        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 180, 160, 255, 255 });
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 110, 80, 180, 255 });
         ky += 26; skillCount++;
     }
     if (st.knockChance > 0.0f)
     {
         snprintf(buf, sizeof(buf), "擊飛：%d%% 機率，擊飛距離 100",
                  (int)(st.knockChance * 100.0f));
-        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 255, 200, 130, 255 });
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 170, 100, 40, 255 });
         ky += 26; skillCount++;
     }
     if (st.isAoe)
     {
         draw_text("範圍傷害：一次攻擊範圍內所有敵人", (int)rx, (int)ky, 18,
-                  (Color){ 255, 160, 160, 255 });
+                  (Color){ 180, 70, 60, 255 });
         ky += 26; skillCount++;
     }
     if (st.hit2Delay > 0.0f)
     {
         snprintf(buf, sizeof(buf), "連擊：%.2f 秒後追加第 2 段攻擊", st.hit2Delay);
-        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 160, 255, 180, 255 });
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 60, 130, 70, 255 });
         ky += 26; skillCount++;
     }
     if (st.healPower > 0)
     {
         snprintf(buf, sizeof(buf), "治療：每次回復友軍 %d 點生命", st.healPower);
-        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 140, 255, 160, 255 });
+        draw_text(buf, (int)rx, (int)ky, 18, (Color){ 50, 140, 90, 255 });
         ky += 26; skillCount++;
     }
     if (skillCount == 0)
-        draw_text("特殊技能：無", (int)rx, (int)ky, 18, (Color){ 130, 130, 155, 255 });
+        draw_text("特殊技能：無", (int)rx, (int)ky, 18, (Color){ 130, 110, 90, 255 });
 
     // --- 底部：加入／退出隊伍按鈕 ---
     Rectangle tb = team_button_rect();
     if (!unlocked)
     {
-        // 未解鎖：灰色禁用狀態
-        DrawRectangleRec(tb, (Color){ 60, 60, 75, 235 });
-        DrawRectangleLinesEx(tb, 3, (Color){ 90, 90, 110, 255 });
+        // 未解鎖：灰木禁用狀態
+        pixel_rect(tb, (Color){ 90, 80, 70, 255 }, 3);
+        pixel_rect((Rectangle){ tb.x + 3, tb.y + 3, tb.width - 6, tb.height - 6 },
+                   (Color){ 150, 140, 125, 255 }, 2);
         const char *lockTxt = "未解鎖";
         int lw3 = measure_text(lockTxt, 24);
         draw_text(lockTxt, (int)(tb.x + tb.width / 2 - lw3 / 2),
                   (int)(tb.y + tb.height / 2 - font_size_scaled(24) / 2), 24,
-                  (Color){ 130, 130, 155, 255 });
+                  (Color){ 90, 80, 70, 255 });
     }
     else
     {
         const char *txt = picked ? "退出隊伍" : "加入隊伍";
-        Color accent = picked ? (Color){ 230, 120, 100, 255 }   // 退出隊伍：紅
-                              : (Color){ 120, 200, 140, 255 };  // 加入隊伍：綠
-        draw_hover_button(tb, txt, 26, accent, CheckCollisionPointRec(mouse, tb));
+        bool tbHover = CheckCollisionPointRec(mouse, tb);
+        bool tbPressed = tbHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+        if (picked)
+            pixel_button_s(tb, txt, 26, (Color){ 200, 90, 70, 255 },
+                           (Color){ 240, 150, 120, 255 }, (Color){ 120, 45, 35, 255 },
+                           tbHover, tbPressed);
+        else
+            pixel_button_s(tb, txt, 26, (Color){ 96, 170, 88, 255 },
+                           (Color){ 156, 216, 132, 255 }, (Color){ 46, 96, 44, 255 },
+                           tbHover, tbPressed);
     }
 }
 
@@ -1150,10 +1281,11 @@ static void draw_cat_select(const Game *g)
 {
     Vector2 mouse = GetMousePosition();
 
-    // 標題
+    // 標題：深影 + 奶油色
     const char *title = "角色選擇";
     int tw = measure_text(title, 44);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 44, (Color){ 60, 60, 90, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2 + 2, 42, 44, (Color){ 18, 12, 10, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 44, (Color){ 242, 228, 196, 255 });
 
     // 說明 + 目前選取數量（同一行，避免垂直空間不足互相重疊）
     const char *label = "最多選 5 隻出擊貓咪";
@@ -1167,12 +1299,12 @@ static void draw_cat_select(const Game *g)
     snprintf(countBuf, sizeof(countBuf), "已選 %d / %d", picked, NUM_SPAWN_BUTTONS);
     int cw = measure_text(countBuf, 20);
     Color countColor = (picked >= NUM_SPAWN_BUTTONS)
-                     ? (Color){ 220, 140, 60, 255 }   // 已滿：橘
-                     : (Color){ 90, 160, 230, 255 };  // 未滿：藍
+                     ? (Color){ 240, 170, 80, 255 }    // 已滿：橘
+                     : (Color){ 140, 200, 250, 255 };  // 未滿：亮藍
 
     int gap = 28;
     int startX = (SCREEN_WIDTH - (lw + gap + cw)) / 2;
-    draw_text(label, startX, 96, 22, (Color){ 110, 110, 140, 255 });
+    draw_text(label, startX, 96, 22, (Color){ 190, 164, 126, 255 });
     draw_text(countBuf, startX + lw + gap, 98, 20, countColor);
 
     // 貓咪卡片
@@ -1187,23 +1319,27 @@ static void draw_cat_select(const Game *g)
         // 未解鎖：整片灰暗，只顯示「尚未解鎖」
         if (!unlocked)
         {
-            DrawRectangleRec(r, (Color){ 40, 40, 52, 235 });
-            DrawRectangleLinesEx(r, 3, (Color){ 70, 70, 90, 255 });
+            pixel_rect(r, (Color){ 70, 60, 52, 255 }, 3);
+            pixel_rect((Rectangle){ r.x + 3, r.y + 3, r.width - 6, r.height - 6 },
+                       (Color){ 44, 38, 34, 255 }, 2);
             const char *lock = "尚未解鎖";
             int lw2 = measure_text(lock, 22);
             draw_text(lock, (int)(r.x + CAT_CARD_W / 2 - lw2 / 2),
                       (int)(r.y + CAT_CARD_H / 2 - font_size_scaled(22) / 2), 22,
-                      (Color){ 130, 130, 155, 255 });
+                      (Color){ 150, 130, 110, 255 });
             continue;
         }
 
-        // 背景：已選偏綠、懸停提亮
-        Color bg = isPicked ? (Color){ 60, 95, 72, 245 } : (Color){ 48, 48, 70, 235 };
-        if (hover) bg = isPicked ? (Color){ 82, 125, 98, 250 } : (Color){ 72, 72, 104, 245 };
-        DrawRectangleRec(r, bg);
-        Color border = isPicked ? (Color){ 120, 220, 140, 255 } : (Color){ 95, 95, 115, 255 };
-        if (hover) border = WHITE;
-        DrawRectangleLinesEx(r, 3, border);
+        // 卡片底：已選偏綠、懸停提亮（階梯切角像素框）
+        Color frame = isPicked ? (Color){ 46, 96, 44, 255 } : (Color){ 150, 100, 50, 255 };
+        Color bg = isPicked ? (Color){ 214, 232, 196, 255 } : (Color){ 242, 228, 196, 255 };
+        if (hover)
+        {
+            frame = isPicked ? (Color){ 70, 130, 62, 255 } : (Color){ 190, 130, 66, 255 };
+            bg = ColorLerp(bg, WHITE, 0.12f);
+        }
+        pixel_rect(r, frame, 3);
+        pixel_rect((Rectangle){ r.x + 3, r.y + 3, r.width - 6, r.height - 6 }, bg, 2);
 
         // 貓臉圖示（上方置中，直徑 44px）
         {
@@ -1216,7 +1352,8 @@ static void draw_cat_select(const Game *g)
         // 名稱
         const char *name = unit_name(ct);
         int nw = measure_text(name, 22);
-        draw_text(name, (int)(r.x + CAT_CARD_W / 2 - nw / 2), (int)(r.y + 52), 22, RAYWHITE);
+        draw_text(name, (int)(r.x + CAT_CARD_W / 2 - nw / 2), (int)(r.y + 52), 22,
+                  (Color){ 60, 40, 25, 255 });
 
         // 等級＋費用（已選時只顯示「已選」）
         int lv = g->catLevel[i];
@@ -1226,14 +1363,15 @@ static void draw_cat_select(const Game *g)
             const char *p = "已選";
             int pw = measure_text(p, 16);
             draw_text(p, (int)(r.x + CAT_CARD_W / 2 - pw / 2), (int)(r.y + 80), 16,
-                      (Color){ 120, 220, 140, 255 });
+                      (Color){ 46, 96, 44, 255 });
         }
         else
         {
             char buf[32];
             snprintf(buf, sizeof(buf), "Lv %d  費用 %d", lv, unit_cost(ct));
             int bw = measure_text(buf, 16);
-            draw_text(buf, (int)(r.x + CAT_CARD_W / 2 - bw / 2), (int)(r.y + 80), 16, GOLD);
+            draw_text(buf, (int)(r.x + CAT_CARD_W / 2 - bw / 2), (int)(r.y + 80), 16,
+                      (Color){ 150, 100, 40, 255 });
         }
 
         // 升級按鈕（卡片底部；升級已合併到角色選擇畫面）
@@ -1242,36 +1380,41 @@ static void draw_cat_select(const Game *g)
         bool afford = (g->exp >= upgCost);
         Rectangle ur = cat_card_upgrade_rect(i, g->catScroll);
         bool uHover = CheckCollisionPointRec(mouse, ur);
-        Color uBg = maxed   ? (Color){ 88, 76, 46, 245 }
-                  : afford ? (Color){ 60, 95, 72, 245 }
-                           : (Color){ 90, 55, 55, 245 };
-        if (uHover)
-            uBg = maxed   ? (Color){ 112, 98, 60, 250 }
-                  : afford ? (Color){ 82, 125, 98, 250 }
-                           : (Color){ 120, 70, 70, 250 };
-        DrawRectangleRec(ur, uBg);
-        DrawRectangleLinesEx(ur, 2, maxed   ? (Color){ 230, 175, 80, 255 }
-                                      : afford ? (Color){ 120, 220, 140, 255 }
-                                               : (Color){ 200, 100, 100, 255 });
-        char upgBuf[32];
-        const char *upgLabel = maxed ? "已滿級"
-                                     : (snprintf(upgBuf, sizeof(upgBuf), "升級 %d 經驗", upgCost), upgBuf);
-        int uw = measure_text(upgLabel, 16);
-        draw_text(upgLabel, (int)(ur.x + UPG_BTN_W / 2 - uw / 2),
-                  (int)(ur.y + (UPG_BTN_H - font_size_scaled(16)) / 2), 16,
-                  maxed   ? (Color){ 230, 175, 80, 255 }
-                  : afford ? (Color){ 170, 245, 190, 255 }
-                           : (Color){ 235, 160, 160, 255 });
+        bool uPressed = uHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+        if (maxed)
+            pixel_button_s(ur, "已滿級", 16, (Color){ 190, 140, 60, 255 },
+                           (Color){ 235, 190, 100, 255 }, (Color){ 110, 75, 25, 255 },
+                           uHover, uPressed);
+        else if (afford)
+        {
+            char upgBuf[32];
+            snprintf(upgBuf, sizeof(upgBuf), "升級 %d 經驗", upgCost);
+            pixel_button_s(ur, upgBuf, 16, (Color){ 96, 170, 88, 255 },
+                           (Color){ 156, 216, 132, 255 }, (Color){ 46, 96, 44, 255 },
+                           uHover, uPressed);
+        }
+        else
+        {
+            char upgBuf[32];
+            snprintf(upgBuf, sizeof(upgBuf), "升級 %d 經驗", upgCost);
+            pixel_button_s(ur, upgBuf, 16, (Color){ 170, 80, 70, 255 },
+                           (Color){ 220, 130, 110, 255 }, (Color){ 95, 38, 32, 255 },
+                           uHover, uPressed);
+        }
     }
 
     // 完成按鈕（回主選單）
     Rectangle dr = done_button_rect();
     bool doneHover = CheckCollisionPointRec(mouse, dr);
-    draw_hover_button(dr, "完成", 28, (Color){ 120, 200, 140, 255 }, doneHover);
+    bool donePressed = doneHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    pixel_button(dr, "完成", 28, (Color){ 96, 170, 88, 255 },
+                 (Color){ 156, 216, 132, 255 }, (Color){ 46, 96, 44, 255 },
+                 doneHover, donePressed);
 
     // 提示（放在完成按鈕左側）
     const char *hint = "點擊卡片查看詳情";
-    draw_text(hint, 60, (int)(DONE_BTN_Y + (DONE_BTN_H - 18) / 2), 18, (Color){ 130, 130, 160, 255 });
+    draw_text(hint, 60, (int)(DONE_BTN_Y + (DONE_BTN_H - 18) / 2), 18,
+              (Color){ 190, 164, 126, 255 });
 
     // 詳細面板（模態覆蓋在卡片陣列之上）
     if (g->catDetail >= 0)
@@ -1285,43 +1428,48 @@ static void draw_difficulty(const Game *g)
     Difficulty d = g->menuDiff;
     Color accent = difficulty_color(d);
 
-    // 標題
+    // 標題：深影 + 奶油色
     const char *title = "關卡選擇";
     int tw = measure_text(title, 48);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 48, (Color){ 60, 60, 90, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2 + 2, 42, 48, (Color){ 18, 12, 10, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 48, (Color){ 242, 228, 196, 255 });
 
     // 操作提示
     const char *hint = "用左右箭頭切換關卡";
     int hw = measure_text(hint, 22);
-    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 104, 22, (Color){ 120, 120, 150, 255 });
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, 104, 22, (Color){ 190, 164, 126, 255 });
 
-    // 中央大卡片（難度代表色框）
+    // 中央大卡片：木框（上緣用難度代表色）＋奶油底板
     Rectangle card = diff_card_rect();
-    DrawRectangleRec(card, (Color){ 48, 48, 70, 240 });
-    DrawRectangleLinesEx(card, 4, accent);
+    pixel_panel(card, (Color){ 150, 100, 50, 255 }, accent,
+                (Color){ 242, 228, 196, 255 });
 
-    // 難度名稱（大字）
+    // 難度名稱（大字，深影＋代表色）
     const char *name = difficulty_name(d);
     int nw = measure_text(name, 64);
+    draw_text(name, (int)(card.x + card.width / 2 - nw / 2) + 2, (int)(card.y + 38), 64,
+              (Color){ 26, 18, 14, 200 });
     draw_text(name, (int)(card.x + card.width / 2 - nw / 2), (int)(card.y + 36), 64, accent);
 
     // 描述（大字）
     const char *desc = difficulty_desc(d);
     int dw2 = measure_text(desc, 30);
-    draw_text(desc, (int)(card.x + card.width / 2 - dw2 / 2), (int)(card.y + 142), 30, RAYWHITE);
+    draw_text(desc, (int)(card.x + card.width / 2 - dw2 / 2), (int)(card.y + 142), 30,
+              (Color){ 60, 40, 25, 255 });
 
     // 敵人預覽（大字）
     char preview[128];
     difficulty_enemy_preview(d, preview, sizeof(preview));
     int pw = measure_text(preview, 26);
     draw_text(preview, (int)(card.x + card.width / 2 - pw / 2), (int)(card.y + 198), 26,
-              (Color){ 150, 190, 230, 255 });
+              (Color){ 90, 110, 150, 255 });
 
     // 位置指示（例如 2 / 5）
     char posBuf[16];
     snprintf(posBuf, sizeof(posBuf), "%d / %d", d + 1, NUM_DIFFICULTIES);
     int pw2 = measure_text(posBuf, 24);
-    draw_text(posBuf, (int)(card.x + card.width / 2 - pw2 / 2), (int)(card.y + 262), 24, GRAY);
+    draw_text(posBuf, (int)(card.x + card.width / 2 - pw2 / 2), (int)(card.y + 262), 24,
+              (Color){ 130, 110, 90, 255 });
 
     // 掉落預覽（貓罐頭、經驗值、低機率貓咪）
     int tokens = game_token_reward(d);
@@ -1330,16 +1478,20 @@ static void draw_difficulty(const Game *g)
     snprintf(rewardBuf, sizeof(rewardBuf), "掉落預覽：%d 罐頭、%d 經驗、5%% 機率掉貓", tokens, exp);
     int rw = measure_text(rewardBuf, 20);
     draw_text(rewardBuf, (int)(card.x + card.width / 2 - rw / 2), (int)(card.y + 300), 20,
-              (Color){ 220, 180, 100, 255 });
+              (Color){ 150, 100, 40, 255 });
 
-    // 左右箭頭按鈕（三角形，懸停提亮）
+    // 左右箭頭按鈕（像素方塊＋三角形，懸停提亮）
     for (int side = 0; side < 2; side++)
     {
         Rectangle ar = diff_arrow_rect(side);
         bool hover = CheckCollisionPointRec(mouse, ar);
-        DrawRectangleRec(ar, hover ? (Color){ 75, 75, 110, 245 } : (Color){ 48, 48, 70, 235 });
-        DrawRectangleLinesEx(ar, 3, hover ? WHITE : accent);
-        Color tri = hover ? WHITE : accent;
+        pixel_rect(ar, (Color){ 26, 18, 14, 255 }, 3);
+        Color abg = hover ? ColorLerp((Color){ 150, 100, 50, 255 }, WHITE, 0.18f)
+                          : (Color){ 150, 100, 50, 255 };
+        pixel_rect((Rectangle){ ar.x + 3, ar.y + 3, ar.width - 6, ar.height - 6 }, abg, 2);
+        DrawRectangle((int)ar.x + 3, (int)ar.y + 3, (int)ar.width - 6, 2,
+                      (Color){ 222, 176, 92, 255 });
+        Color tri = hover ? WHITE : (Color){ 242, 228, 196, 255 };
         if (side == 0)
         {
             // 向左三角形（頂點順時針，與右箭頭同向，避免被背面剔除）
@@ -1360,21 +1512,31 @@ static void draw_difficulty(const Game *g)
     bool unlocked = game_difficulty_unlocked(g, d);
     Rectangle sr = diff_start_rect();
     bool sHover = CheckCollisionPointRec(mouse, sr) && unlocked;
+    bool sPressed = sHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     if (unlocked)
-        draw_hover_button(sr, "開始遊戲", 34, accent, sHover);
+    {
+        Color sDark = ColorLerp(accent, BLACK, 0.55f);
+        Color sLight = ColorLerp(accent, WHITE, 0.35f);
+        pixel_button(sr, "開始遊戲", 34, accent, sLight, sDark, sHover, sPressed);
+    }
     else
     {
-        draw_hover_button(sr, "尚未解鎖", 30, (Color){ 110, 110, 130, 255 }, false);
+        pixel_button(sr, "尚未解鎖", 30, (Color){ 120, 110, 100, 255 },
+                     (Color){ 160, 150, 140, 255 }, (Color){ 70, 62, 55, 255 },
+                     false, false);
         const char *lockHint = "尚未解鎖，先通關上一個難度";
         int lhw = measure_text(lockHint, 20);
         draw_text(lockHint, (int)(sr.x + sr.width / 2 - lhw / 2),
-                  (int)(sr.y + sr.height + 8), 20, (Color){ 150, 150, 175, 255 });
+                  (int)(sr.y + sr.height + 8), 20, (Color){ 190, 164, 126, 255 });
     }
 
     // 回主選單按鈕
     Rectangle br = diff_back_rect();
     bool bHover = CheckCollisionPointRec(mouse, br);
-    draw_hover_button(br, "回主選單", 26, (Color){ 150, 150, 180, 255 }, bHover);
+    bool bPressed = bHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    pixel_button(br, "回主選單", 26, (Color){ 150, 100, 50, 255 },
+                 (Color){ 200, 150, 90, 255 }, (Color){ 85, 55, 28, 255 },
+                 bHover, bPressed);
 }
 
 // ===== 貓咪抽蛋畫面 =====
@@ -1403,15 +1565,16 @@ static void draw_gacha(const Game *g)
 {
     Vector2 mouse = GetMousePosition();
 
-    // 標題
+    // 標題：深影 + 奶油色
     const char *title = "貓咪抽蛋";
     int tw = measure_text(title, 48);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 60, 48, (Color){ 60, 60, 90, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2 + 2, 62, 48, (Color){ 18, 12, 10, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 60, 48, (Color){ 242, 228, 196, 255 });
 
     // 說明
     const char *desc = "花 10 罐頭隨機解鎖一隻新貓咪";
     int dw = measure_text(desc, 24);
-    draw_text(desc, (SCREEN_WIDTH - dw) / 2, 140, 24, (Color){ 110, 110, 140, 255 });
+    draw_text(desc, (SCREEN_WIDTH - dw) / 2, 140, 24, (Color){ 190, 164, 126, 255 });
 
     // 罐頭存量
     char tokBuf[48];
@@ -1426,12 +1589,15 @@ static void draw_gacha(const Game *g)
     char statBuf[48];
     snprintf(statBuf, sizeof(statBuf), "已解鎖 %d / %d", unlockedCount, NUM_PLAYER_CATS);
     int sw2 = measure_text(statBuf, 22);
-    draw_text(statBuf, (SCREEN_WIDTH - sw2) / 2, 244, 22, (Color){ 110, 110, 140, 255 });
+    draw_text(statBuf, (SCREEN_WIDTH - sw2) / 2, 244, 22, (Color){ 190, 164, 126, 255 });
 
-    // 抽一次按鈕
+    // 抽一次按鈕（紫色厚像素按鈕）
     Rectangle dr = gacha_draw_rect();
     bool hover = CheckCollisionPointRec(mouse, dr);
-    draw_hover_button(dr, "抽一次", 36, (Color){ 175, 115, 220, 255 }, hover);
+    bool pressed = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    pixel_button(dr, "抽一次", 36, (Color){ 150, 96, 190, 255 },
+                 (Color){ 198, 150, 232, 255 }, (Color){ 88, 50, 118, 255 },
+                 hover, pressed);
 
     // 最近一次抽蛋結果
     char resBuf[64];
@@ -1450,18 +1616,22 @@ static void draw_gacha(const Game *g)
         {
             draw_cat_face((UnitType)g->gachaLast, SCREEN_WIDTH / 2, 480, 120);
             draw_text(res, (SCREEN_WIDTH - measure_text(res, 30)) / 2, 560, 30,
-                      (Color){ 120, 220, 140, 255 });
+                      (Color){ 140, 235, 160, 255 });
         }
         else
         {
-            draw_text(res, (SCREEN_WIDTH - measure_text(res, 30)) / 2, 460, 30, RED);
+            draw_text(res, (SCREEN_WIDTH - measure_text(res, 30)) / 2, 460, 30,
+                      (Color){ 240, 120, 100, 255 });
         }
     }
 
     // 返回按鈕
     Rectangle br = gacha_back_rect();
     bool bHover = CheckCollisionPointRec(mouse, br);
-    draw_hover_button(br, "返回", 26, (Color){ 150, 150, 180, 255 }, bHover);
+    bool bPressed = bHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    pixel_button(br, "返回", 26, (Color){ 150, 100, 50, 255 },
+                 (Color){ 200, 150, 90, 255 }, (Color){ 85, 55, 28, 255 },
+                 bHover, bPressed);
 }
 
 // 公開給 main.c：抽蛋畫面點到哪個按鈕？0=抽一次, 1=返回, 無則 -1
@@ -1532,9 +1702,13 @@ int menu_team_hit(float mx, float my)
 int menu_detail_close_hit(float mx, float my)
 {
     Vector2 p = { mx, my };
-    if (!CheckCollisionPointRec(p, detail_panel_rect()))
-        return 1;
-    return 0;
+    if (CheckCollisionPointRec(p, detail_panel_rect()))
+    {
+        // 點到右上角關閉按鈕＝關閉
+        if (CheckCollisionPointRec(p, detail_close_rect())) return 1;
+        return 0;
+    }
+    return 1;
 }
 
 // 公開給 main.c：關卡畫面點到哪個箭頭？0=左, 1=右, 無則 -1
@@ -1630,41 +1804,52 @@ static void draw_stage_mode(const Game *g)
     (void)g;
     Vector2 mouse = GetMousePosition();
 
-    // 標題
+    // 標題：深影 + 奶油色
     const char *title = "選擇關卡模式";
     int tw = measure_text(title, 48);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 80, 48, (Color){ 60, 60, 90, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2 + 2, 82, 48, (Color){ 18, 12, 10, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 80, 48, (Color){ 242, 228, 196, 255 });
 
     // 兩張卡片
     const char *names[2] = { "一般關卡", "特殊關卡" };
     const char *descs[2] = { "五個難度、逐步解鎖", "常設活動關卡、特殊規則" };
     Color accents[2] = {
-        { 120, 200, 140, 255 },  // 一般：綠
-        { 220, 140, 80, 255 },   // 特殊：橘
+        { 96, 170, 88, 255 },   // 一般：綠
+        { 222, 140, 70, 255 },  // 特殊：橘
     };
 
     for (int i = 0; i < 2; i++)
     {
         Rectangle r = stage_mode_card_rect(i);
         bool hover = CheckCollisionPointRec(mouse, r);
-        Color bg = hover ? (Color){ 75, 75, 110, 245 } : (Color){ 48, 48, 70, 235 };
-        DrawRectangleRec(r, bg);
-        DrawRectangleLinesEx(r, 4, hover ? WHITE : accents[i]);
+        Color frame = accents[i];
+        if (hover) frame = ColorLerp(frame, WHITE, 0.25f);
 
-        // 名稱（大字）
+        // 像素面板：代表色框 + 奶油底板
+        Color base = (Color){ 242, 228, 196, 255 };
+        if (hover) base = ColorLerp(base, WHITE, 0.10f);
+        pixel_panel(r, frame, ColorLerp(frame, WHITE, 0.45f), base);
+
+        // 名稱（大字，代表色加深以維持奶油底可讀性）
+        Color nameColor = ColorLerp(accents[i], BLACK, 0.40f);
         int nw = measure_text(names[i], 44);
-        draw_text(names[i], (int)(r.x + r.width / 2 - nw / 2), (int)(r.y + 60), 44, accents[i]);
+        draw_text(names[i], (int)(r.x + r.width / 2 - nw / 2) + 2, (int)(r.y + 62), 44,
+                  (Color){ 26, 18, 14, 120 });
+        draw_text(names[i], (int)(r.x + r.width / 2 - nw / 2), (int)(r.y + 60), 44, nameColor);
 
         // 描述
         int dw = measure_text(descs[i], 24);
         draw_text(descs[i], (int)(r.x + r.width / 2 - dw / 2), (int)(r.y + 150), 24,
-                  hover ? WHITE : (Color){ 180, 180, 200, 255 });
+                  (Color){ 90, 65, 40, 255 });
     }
 
-    // 「回主選單」按鈕（取代純文字提示，可點擊）
+    // 「回主選單」按鈕（像素厚按鈕）
     Rectangle br = stage_mode_back_rect();
     bool bHover = CheckCollisionPointRec(mouse, br);
-    draw_hover_button(br, "回主選單", 26, (Color){ 150, 150, 190, 255 }, bHover);
+    bool bPressed = bHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    pixel_button(br, "回主選單", 26, (Color){ 150, 100, 50, 255 },
+                 (Color){ 200, 150, 90, 255 }, (Color){ 85, 55, 28, 255 },
+                 bHover, bPressed);
 }
 
 // 公開給 main.c：關卡模式選擇點到哪張？0=一般, 1=特殊, -1=無
@@ -1713,15 +1898,16 @@ static void draw_special(const Game *g)
     (void)g;
     Vector2 mouse = GetMousePosition();
 
-    // 標題
+    // 標題：深影 + 奶油色
     const char *title = "特殊關卡";
     int tw = measure_text(title, 48);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 50, 48, (Color){ 60, 60, 90, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2 + 2, 52, 48, (Color){ 18, 12, 10, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 50, 48, (Color){ 242, 228, 196, 255 });
 
     // 副標題
     const char *sub = "特殊關卡以普通難度為基礎";
     int sw = measure_text(sub, 22);
-    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 110, 22, (Color){ 120, 120, 150, 255 });
+    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 110, 22, (Color){ 190, 164, 126, 255 });
 
     // 三張卡片
     SpecialStage stages[3] = { SPECIAL_RICH, SPECIAL_NAKED, SPECIAL_FAST };
@@ -1735,20 +1921,25 @@ static void draw_special(const Game *g)
     {
         Rectangle r = special_card_rect(i);
         bool hover = CheckCollisionPointRec(mouse, r);
-        Color bg = hover ? (Color){ 75, 75, 110, 245 } : (Color){ 48, 48, 70, 235 };
-        DrawRectangleRec(r, bg);
-        DrawRectangleLinesEx(r, 4, hover ? WHITE : accents[i]);
+        Color frame = accents[i];
+        if (hover) frame = ColorLerp(frame, WHITE, 0.25f);
 
-        // 關卡名稱
+        // 像素面板：代表色框 + 奶油底板
+        Color base = (Color){ 242, 228, 196, 255 };
+        if (hover) base = ColorLerp(base, WHITE, 0.10f);
+        pixel_panel(r, frame, ColorLerp(frame, WHITE, 0.45f), base);
+
+        // 關卡名稱（代表色加深）
+        Color nameColor = ColorLerp(accents[i], BLACK, 0.45f);
         const char *name = special_stage_name(stages[i]);
         int nw = measure_text(name, 36);
-        draw_text(name, (int)(r.x + r.width / 2 - nw / 2), (int)(r.y + 30), 36, accents[i]);
+        draw_text(name, (int)(r.x + r.width / 2 - nw / 2), (int)(r.y + 30), 36, nameColor);
 
         // 規則描述
         const char *rules = special_stage_rules(stages[i]);
         int rw = measure_text(rules, 22);
         draw_text(rules, (int)(r.x + r.width / 2 - rw / 2), (int)(r.y + 100), 22,
-                  hover ? WHITE : (Color){ 200, 200, 220, 255 });
+                  (Color){ 90, 65, 40, 255 });
 
         // 敵人預覽（以普通難度為基礎）
         char preview[256];
@@ -1778,7 +1969,7 @@ static void draw_special(const Game *g)
 
         int pw = measure_text(shortPreview, 18);
         draw_text(shortPreview, (int)(r.x + r.width / 2 - pw / 2), (int)(r.y + 160), 18,
-                  (Color){ 160, 160, 180, 255 });
+                  (Color){ 130, 110, 90, 255 });
 
         // 掉落預覽（特殊關卡罐頭 x2）
         int tokens = game_token_reward(DIFF_NORMAL) * 2;  // 特殊關卡罐頭加倍
@@ -1787,18 +1978,21 @@ static void draw_special(const Game *g)
         snprintf(rewardBuf, sizeof(rewardBuf), "掉落：%d 罐頭(x2)、%d 經驗", tokens, exp);
         int rw2 = measure_text(rewardBuf, 18);
         draw_text(rewardBuf, (int)(r.x + r.width / 2 - rw2 / 2), (int)(r.y + 200), 18,
-                  (Color){ 220, 180, 100, 255 });
+                  (Color){ 150, 100, 40, 255 });
     }
 
     // 底部提示
     const char *hint = "點擊卡片開始";
     int hw = measure_text(hint, 22);
-    draw_text(hint, (SCREEN_WIDTH - hw) / 2, SCREEN_HEIGHT - 140, 22, (Color){ 120, 120, 150, 255 });
+    draw_text(hint, (SCREEN_WIDTH - hw) / 2, SCREEN_HEIGHT - 140, 22, (Color){ 190, 164, 126, 255 });
 
-    // 回主選單按鈕
+    // 回主選單按鈕（像素厚按鈕）
     Rectangle br = special_back_rect();
     bool bHover = CheckCollisionPointRec(mouse, br);
-    draw_hover_button(br, "回主選單", 26, (Color){ 150, 150, 180, 255 }, bHover);
+    bool bPressed = bHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    pixel_button(br, "回主選單", 26, (Color){ 150, 100, 50, 255 },
+                 (Color){ 200, 150, 90, 255 }, (Color){ 85, 55, 28, 255 },
+                 bHover, bPressed);
 }
 
 // 公開給 main.c：特殊關卡選擇點到哪張卡片？0~2, -1=無
@@ -1853,15 +2047,16 @@ static void draw_naked_select(const Game *g)
 {
     Vector2 mouse = GetMousePosition();
 
-    // 標題
+    // 標題：深影 + 奶油色
     const char *title = "裸奔關：選擇出擊貓咪";
     int tw = measure_text(title, 42);
-    draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 42, (Color){ 60, 60, 90, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2 + 2, 42, 42, (Color){ 18, 12, 10, 255 });
+    draw_text(title, (SCREEN_WIDTH - tw) / 2, 40, 42, (Color){ 242, 228, 196, 255 });
 
     // 副標題
     const char *sub = "只能選 1 隻貓";
     int sw = measure_text(sub, 24);
-    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 95, 24, (Color){ 120, 120, 150, 255 });
+    draw_text(sub, (SCREEN_WIDTH - sw) / 2, 95, 24, (Color){ 190, 164, 126, 255 });
 
     // 貓咪卡片（只顯示已解鎖的）
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
@@ -1875,15 +2070,16 @@ static void draw_naked_select(const Game *g)
         bool selected = (g->nakedCat == i);
         bool hover = CheckCollisionPointRec(mouse, r);
 
-        // 卡片背景
-        Color bg = selected ? (Color){ 80, 120, 80, 245 } : (Color){ 48, 48, 70, 235 };
-        if (hover && !selected) bg = (Color){ 65, 65, 95, 245 };
-        DrawRectangleRec(r, bg);
-
-        // 邊框：選中用綠色，懸停用白色，其他用灰色
-        Color border = selected ? (Color){ 100, 200, 100, 255 } :
-                      (hover ? WHITE : (Color){ 110, 110, 140, 255 });
-        DrawRectangleLinesEx(r, selected ? 4 : 3, border);
+        // 卡片：選中偏綠、其餘木框奶油底；懸停提亮（階梯切角像素框）
+        Color frame = selected ? (Color){ 46, 96, 44, 255 } : (Color){ 150, 100, 50, 255 };
+        Color bg = selected ? (Color){ 214, 232, 196, 255 } : (Color){ 242, 228, 196, 255 };
+        if (hover)
+        {
+            frame = selected ? (Color){ 70, 130, 62, 255 } : (Color){ 190, 130, 66, 255 };
+            bg = ColorLerp(bg, WHITE, 0.12f);
+        }
+        pixel_rect(r, frame, 3);
+        pixel_rect((Rectangle){ r.x + 3, r.y + 3, r.width - 6, r.height - 6 }, bg, 2);
 
         // 貓臉
         int faceCx = (int)(r.x + r.width / 2);
@@ -1893,30 +2089,36 @@ static void draw_naked_select(const Game *g)
         // 名稱
         const char *name = unit_name(ct);
         int nw = measure_text(name, 22);
-        draw_text(name, faceCx - nw / 2, (int)(r.y + 85), 22, RAYWHITE);
+        draw_text(name, faceCx - nw / 2, (int)(r.y + 85), 22, (Color){ 60, 40, 25, 255 });
 
         // 費用
         char costBuf[32];
         snprintf(costBuf, sizeof(costBuf), "費用 %d", unit_cost(ct));
         int cw = measure_text(costBuf, 16);
-        draw_text(costBuf, faceCx - cw / 2, (int)(r.y + 105), 16, GOLD);
+        draw_text(costBuf, faceCx - cw / 2, (int)(r.y + 105), 16, (Color){ 150, 100, 40, 255 });
     }
 
     // 「開始戰鬥」按鈕（必須選了貓才能按）
     bool canStart = (g->nakedCat >= 0);
     Rectangle sr = naked_start_rect();
     bool sHover = CheckCollisionPointRec(mouse, sr) && canStart;
+    bool sPressed = sHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     if (canStart)
-        draw_hover_button(sr, "開始戰鬥", 28, (Color){ 100, 180, 100, 255 }, sHover);
+        pixel_button(sr, "開始戰鬥", 28, (Color){ 96, 170, 88, 255 },
+                     (Color){ 156, 216, 132, 255 }, (Color){ 46, 96, 44, 255 },
+                     sHover, sPressed);
     else
-    {
-        draw_hover_button(sr, "請選擇一隻貓咪", 22, (Color){ 110, 110, 130, 255 }, false);
-    }
+        pixel_button(sr, "請選擇一隻貓咪", 22, (Color){ 120, 110, 100, 255 },
+                     (Color){ 160, 150, 140, 255 }, (Color){ 70, 62, 55, 255 },
+                     false, false);
 
-    // 「返回」按鈕
+    // 「返回」按鈕（像素厚按鈕）
     Rectangle br = naked_back_rect();
     bool bHover = CheckCollisionPointRec(mouse, br);
-    draw_hover_button(br, "返回", 24, (Color){ 150, 150, 180, 255 }, bHover);
+    bool bPressed = bHover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    pixel_button(br, "返回", 24, (Color){ 150, 100, 50, 255 },
+                 (Color){ 200, 150, 90, 255 }, (Color){ 85, 55, 28, 255 },
+                 bHover, bPressed);
 }
 
 // 公開給 main.c：裸奔關選擇點到哪隻貓？0~NUM_PLAYER_CATS-1, -1=無
@@ -1956,51 +2158,50 @@ void game_render(const Game *g)
     // 選單類狀態各畫各的，不進戰場
     if (g->state == STATE_MENU)
     {
-        ClearBackground((Color){ 235, 235, 245, 255 });
-        draw_menu();
-        draw_resources(g);
+        draw_pixel_bg();
+        draw_menu(g);
         return;
     }
     if (g->state == STATE_CAT_SELECT)
     {
-        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_pixel_bg();
         draw_cat_select(g);
-        draw_resources(g);
+        draw_menu_plaques(g);
         return;
     }
     if (g->state == STATE_DIFFICULTY)
     {
-        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_pixel_bg();
         draw_difficulty(g);
-        draw_resources(g);
+        draw_menu_plaques(g);
         return;
     }
     if (g->state == STATE_STAGE_MODE)
     {
-        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_pixel_bg();
         draw_stage_mode(g);
-        draw_resources(g);
+        draw_menu_plaques(g);
         return;
     }
     if (g->state == STATE_SPECIAL)
     {
-        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_pixel_bg();
         draw_special(g);
-        draw_resources(g);
+        draw_menu_plaques(g);
         return;
     }
     if (g->state == STATE_NAKED_SELECT)
     {
-        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_pixel_bg();
         draw_naked_select(g);
-        draw_resources(g);
+        draw_menu_plaques(g);
         return;
     }
     if (g->state == STATE_GACHA)
     {
-        ClearBackground((Color){ 235, 235, 245, 255 });
+        draw_pixel_bg();
         draw_gacha(g);
-        draw_resources(g);
+        draw_menu_plaques(g);
         return;
     }
 
