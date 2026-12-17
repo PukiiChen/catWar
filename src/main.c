@@ -7,10 +7,8 @@
 #include <stdlib.h>
 #include <time.h>
 
-// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, 3=升級, -1=無
+// 主選單：點到哪個大按鈕？0=選擇角色, 1=開始遊戲, 2=貓咪抽蛋, -1=無
 int menu_main_hit(float mx, float my);
-// 升級畫面：點到哪張貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
-int menu_upgrade_hit(float mx, float my);
 // 角色選擇畫面：點到哪個貓咪卡片？回傳索引 0～NUM_PLAYER_CATS-1，無則 -1
 int menu_cat_hit(float mx, float my, float scrollY);
 // 角色選擇：滑鼠滾輪捲動卡片陣列（回傳 clamped 後的新捲動量）
@@ -54,6 +52,7 @@ int main(void)
 {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Cat War - 貓咪大戰爭");
     SetTargetFPS(60);
+    InitAudioDevice();   // 載入/播放音效前必須先初始化音訊裝置
     srand((unsigned)time(NULL)); // 出怪隨機種子
 
     Game game;
@@ -94,7 +93,7 @@ int main(void)
             if (IsKeyPressed(KEY_ESCAPE))
                 break;
             // 主選單：點「選擇角色」進角色選擇、點「開始遊戲」進關卡模式選擇、
-            // 點「貓咪抽蛋」進抽蛋畫面、點「升級」進升級畫面
+            // 點「貓咪抽蛋」進抽蛋畫面
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             {
                 int m = menu_main_hit(GetMouseX(), GetMouseY());
@@ -107,8 +106,6 @@ int main(void)
                     game.state = STATE_STAGE_MODE;
                 else if (m == 2)
                     game.state = STATE_GACHA;
-                else if (m == 3)
-                    game.state = STATE_UPGRADE;
             }
         }
         else if (game.state == STATE_CAT_SELECT)
@@ -155,7 +152,7 @@ int main(void)
                         if (game_upgrade_cat(&game, u))
                             save_save(&game); // 升級成功才需存檔
                         else
-                            audio_play_deny(); // 經驗不足或已滿級
+                            audio_play_denied(); // 經驗不足或已滿級
                     }
                     else
                     {
@@ -272,23 +269,6 @@ int main(void)
                     game.state = STATE_MENU;
             }
         }
-        else if (game.state == STATE_UPGRADE)
-        {
-            // 升級畫面：點卡片花共用經驗幫該貓升級（成功才存檔）；Esc 回主選單
-            if (IsKeyPressed(KEY_ESCAPE))
-                game.state = STATE_MENU;
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            {
-                int c = menu_upgrade_hit(GetMouseX(), GetMouseY());
-                if (c >= 0)
-                {
-                    if (game_upgrade_cat(&game, c))
-                        save_save(&game); // 升級成功才需存檔
-                    else
-                        audio_play_deny(); // 經驗不足或已滿級
-                }
-            }
-        }
         else if (game.state == STATE_PLAYING)
         {
             // 滑鼠點擊下方按鈕選擇角色（依本場 loadout）
@@ -332,6 +312,8 @@ int main(void)
         // 剛進入勝利畫面：結算獎勵（罐頭／掉落／通關）寫入存檔
         if (game.state == STATE_WIN && prevState != STATE_WIN)
             save_save(&game);
+
+        audio_update();   // BGM 串流更新（每幀必須）
 
         // --- 繪製 ---
         BeginDrawing();
@@ -392,7 +374,7 @@ int main(void)
                         game.state = STATE_MENU;
                         testStep = 9;
                         break;
-                    case 9: // 截圖：主選單（四顆按鈕）→ 給罐頭、進抽蛋畫面
+                    case 9: // 截圖：主選單（三顆按鈕）→ 給罐頭、進抽蛋畫面
                         TakeScreenshot("test_8_menu.png");
                         game.tokens = 30;   // 驗證抽蛋結果（貓臉）需要罐頭
                         game.state = STATE_GACHA;
@@ -418,6 +400,8 @@ int main(void)
         }
     }
 
+    audio_shutdown();   // 釋放 BGM 串流
     CloseWindow();
+    CloseAudioDevice();
     return 0;
 }
