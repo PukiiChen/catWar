@@ -13,7 +13,7 @@
 
 #define SAVE_FILE "save_cheat.dat" // 破解版：獨立存檔檔名，不污染正常版的 save.dat
 
-// 預設值：罐頭 0、錢包 1 級；基本/坦克/遠程三隻貓預設解鎖；難度全未通關；
+// 預設值（破解版）：罐頭 0、錢包 1 級；全部貓咪解鎖；全部難度解鎖；
 // 經驗 0、所有貓 1 級。
 static void save_defaults(Game *g)
 {
@@ -22,8 +22,9 @@ static void save_defaults(Game *g)
     // 破解版：全部貓咪預設解鎖
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
         g->catUnlocked[i] = true;
+    // 破解版：全部難度預設解鎖
     for (int i = 0; i < NUM_DIFFICULTIES; i++)
-        g->diffCleared[i] = false;
+        g->diffCleared[i] = true;
     g->exp = 0;
     for (int i = 0; i < NUM_PLAYER_CATS; i++)
         g->catLevel[i] = 1;
@@ -82,6 +83,9 @@ void save_load(Game *g)
         g->catUnlocked[i] = true;
     for (int i = 0; i < NUM_DIFFICULTIES; i++)
         g->diffCleared[i] = diffs[i] != 0;
+    // 破解版：無論存檔內容，強制全部難度解鎖
+    for (int i = 0; i < NUM_DIFFICULTIES; i++)
+        g->diffCleared[i] = true;
     if (hasExp)
     {
         g->exp = (exp > 0) ? exp : 0;
