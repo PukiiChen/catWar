@@ -334,7 +334,18 @@ static void init_assets(void)
     load_sprite("assets/cat_basic.png",   &sprCat[UNIT_CAT_BASIC],  true);
     load_sprite("assets/cat_tank.png",    &sprCat[UNIT_CAT_TANK],   true);
     load_sprite("assets/cat_ranged.png",  &sprCat[UNIT_CAT_RANGED], true);
+    load_sprite("assets/cat_healer.png",  &sprCat[UNIT_CAT_HEALER], true);
+    load_sprite("assets/cat_battle.png",  &sprCat[UNIT_CAT_BATTLE], true);
+    load_sprite("assets/cat_slow.png",    &sprCat[UNIT_CAT_SLOW],   true);
+    load_sprite("assets/cat_freeze.png",  &sprCat[UNIT_CAT_FREEZE], true);
+    load_sprite("assets/cat_knock.png",   &sprCat[UNIT_CAT_KNOCK],  true);
+    load_sprite("assets/cat_heavy.png",   &sprCat[UNIT_CAT_HEAVY],  true);
+    load_sprite("assets/cat_aoe.png",     &sprCat[UNIT_CAT_AOE],    true);
+    load_sprite("assets/cat_wind.png",    &sprCat[UNIT_CAT_WIND],   true);
+    load_sprite("assets/cat_double.png",  &sprCat[UNIT_CAT_DOUBLE], true);
     load_sprite("assets/cat_enemy.png",   &sprCat[UNIT_ENEMY],      true);
+    // 菁英（強敵）使用舊灰貓貼圖，與一般敵區分
+    load_sprite("assets/cat_enemy_strong.png", &sprCat[UNIT_ENEMY_STRONG], true);
 
     // 身高正規化：以「最高的貓」為基準，其餘等比例放大到相同可見高度。
     // 取所有已載入貓咪貼圖的最大 contentH 當參考，個別縮放 = ref / 自身。
